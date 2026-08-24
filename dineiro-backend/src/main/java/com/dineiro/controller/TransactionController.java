@@ -1,0 +1,86 @@
+package com.dineiro.controller;
+
+import com.dineiro.dto.PageResponse;
+import com.dineiro.dto.TransactionRequest;
+import com.dineiro.dto.TransactionResponse;
+import com.dineiro.service.PaginationSupport;
+import com.dineiro.service.TransactionService;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.time.LocalDate;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * One-off transactions (S3 — FR03, FR06; endpoints 12–15 per §6).
+ * Default ordering: date desc, createdAt desc (spec §6).
+ */
+@RestController
+@RequestMapping("/api/transactions")
+public class TransactionController {
+
+    private static final Set<String> SORTABLE = Set.of("date", "createdAt");
+
+    private final TransactionService transactionService;
+
+    public TransactionController(TransactionService transactionService) {
+        this.transactionService = transactionService;
+    }
+
+    @PostMapping
+    public ResponseEntity<TransactionResponse> create(@Valid @RequestBody TransactionRequest request) {
+        TransactionResponse created = transactionService.create(request);
+        return ResponseEntity.created(URI.create("/api/transactions/" + created.id())).body(created);
+    }
+
+    @GetMapping
+    public PageResponse<TransactionResponse> list(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "date,desc") String sort,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) UUID accountId,
+            @RequestParam(required = false) UUID counterpartyId,
+            @RequestParam(required = false) String q) {
+        PageRequest base = PaginationSupport.pageRequest(page, size, sort, SORTABLE);
+        // Default ordering: date desc, createdAt desc (§6); createdAt always the tie-breaker
+        Sort effective = base.getSort().isSorted() ? base.getSort()
+                : Sort.by(Sort.Direction.DESC, "date");
+        if (effective.getOrderFor("createdAt") == null) {
+            effective = effective.and(Sort.by(Sort.Direction.DESC, "createdAt"));
+        }
+        PageRequest pageable = PageRequest.of(base.getPageNumber(), base.getPageSize(), effective);
+        return transactionService.list(dateFrom, dateTo, categoryId, accountId, counterpartyId, q, pageable);
+    }
+
+    @GetMapping("/{id}")
+    public TransactionResponse get(@PathVariable UUID id) {
+        return transactionService.get(id);
+    }
+
+    @PutMapping("/{id}")
+    public TransactionResponse update(@PathVariable UUID id, @Valid @RequestBody TransactionRequest request) {
+        return transactionService.update(id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+        transactionService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+}

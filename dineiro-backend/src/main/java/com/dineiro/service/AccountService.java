@@ -94,7 +94,7 @@ public class AccountService {
 
     @Transactional
     public RecalcResponse recalcAll() {
-        List<Account> all = balanceRecalculationService.recalculateAll(); // Domain 4.3 rule 7 (audit)
+        List<Account> all = balanceRecalculationService.recalculateAllAccounts(); // Domain 4.3 rule 7 (audit)
         return new RecalcResponse(all.size(), all.stream()
                 .map(a -> new RecalcResponse.RecalcAccount(a.getId(), a.getName(), a.getBalance()))
                 .toList());

@@ -58,6 +58,21 @@ public class Transaction {
     @Column
     private String currency;
 
+    /**
+     * Destination side of a TRANSFER (ADR-010): {@code destination_value =
+     * value × rate(source) ÷ rate(destination)} in the destination account's
+     * currency. Same-currency transfers store {@code value}. INCOME/EXPENSE
+     * keep it null — the balance formula then uses {@code value} directly.
+     * Persisted so the from-zero recalculation (Domain 4.3) is deterministic
+     * and independent of later rate changes (KPI 03).
+     */
+    @Column(name = "destination_value", columnDefinition = "TEXT")
+    private BigDecimal destinationValue;
+
+    /** Destination account's currency code (ADR-010); null for INCOME/EXPENSE. */
+    @Column(name = "destination_currency")
+    private String destinationCurrency;
+
     @Column(name = "source_custom")
     private String sourceCustom;
 
@@ -142,6 +157,22 @@ public class Transaction {
 
     public void setCurrency(String currency) {
         this.currency = currency;
+    }
+
+    public BigDecimal getDestinationValue() {
+        return destinationValue;
+    }
+
+    public void setDestinationValue(BigDecimal destinationValue) {
+        this.destinationValue = destinationValue;
+    }
+
+    public String getDestinationCurrency() {
+        return destinationCurrency;
+    }
+
+    public void setDestinationCurrency(String destinationCurrency) {
+        this.destinationCurrency = destinationCurrency;
     }
 
     public String getSourceCustom() {
