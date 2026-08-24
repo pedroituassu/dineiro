@@ -5,6 +5,9 @@ import com.dineiro.dto.Kpi02AuditResponse;
 import com.dineiro.service.ForecastService;
 import com.dineiro.service.ForecastService.OccurrenceKey;
 import com.dineiro.service.ForecastService.SimulationAction;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -34,6 +37,11 @@ public class ForecastController {
     }
 
     @GetMapping("/forecast")
+    @Operation(summary = "Forecast: day-by-day total balance over the INCLUSIVE [startDate, endDate] window")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Forecast (idempotent, never persists)"),
+            @ApiResponse(responseCode = "400", description = "Invalid date range")
+    })
     public ForecastResponse forecast(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
@@ -47,6 +55,8 @@ public class ForecastController {
 
     /** Internal KPI 02 audit — NOT part of the public §6 API (§7 validation method). */
     @GetMapping("/internal/kpi02-audit")
+    @Operation(summary = "Internal KPI 02 audit (not part of the public contract)")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Daily percentage difference"))
     public Kpi02AuditResponse kpi02Audit(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return forecastService.kpi02Audit(date != null ? date : LocalDate.now());

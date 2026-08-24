@@ -5,6 +5,9 @@ import com.dineiro.dto.TransactionRequest;
 import com.dineiro.dto.TransactionResponse;
 import com.dineiro.service.PaginationSupport;
 import com.dineiro.service.TransactionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.time.LocalDate;
@@ -41,12 +44,20 @@ public class TransactionController {
     }
 
     @PostMapping
+    @Operation(summary = "Create a one-off transaction (closed semantics per type, Domain 4.1)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Created (TRANSFER exposes destinationValue/destinationCurrency)"),
+            @ApiResponse(responseCode = "400", description = "Per-type validation or missing exchange rate for a transfer"),
+            @ApiResponse(responseCode = "404", description = "Missing account/category/counterparty")
+    })
     public ResponseEntity<TransactionResponse> create(@Valid @RequestBody TransactionRequest request) {
         TransactionResponse created = transactionService.create(request);
         return ResponseEntity.created(URI.create("/api/transactions/" + created.id())).body(created);
     }
 
     @GetMapping
+    @Operation(summary = "List transactions with pagination and filters (FR06)")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Paginated transactions"))
     public PageResponse<TransactionResponse> list(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
@@ -69,16 +80,32 @@ public class TransactionController {
     }
 
     @GetMapping("/{id}")
+    @Operation(summary = "Get a transaction")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Transaction"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public TransactionResponse get(@PathVariable UUID id) {
         return transactionService.get(id);
     }
 
     @PutMapping("/{id}")
+    @Operation(summary = "Update a transaction (recalculates the union of affected accounts)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Updated"),
+            @ApiResponse(responseCode = "400", description = "Validation"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public TransactionResponse update(@PathVariable UUID id, @Valid @RequestBody TransactionRequest request) {
         return transactionService.update(id, request);
     }
 
     @DeleteMapping("/{id}")
+    @Operation(summary = "Delete a transaction (recalculates affected accounts)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Deleted"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         transactionService.delete(id);
         return ResponseEntity.noContent().build();

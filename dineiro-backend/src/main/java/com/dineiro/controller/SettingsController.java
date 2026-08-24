@@ -3,6 +3,9 @@ package com.dineiro.controller;
 import com.dineiro.dto.SettingsRequest;
 import com.dineiro.dto.SettingsResponse;
 import com.dineiro.service.SettingsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import java.util.Locale;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,11 +29,18 @@ public class SettingsController {
     }
 
     @GetMapping
+    @Operation(summary = "Get application settings (base currency)")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Settings"))
     public SettingsResponse get() {
         return settingsService.get();
     }
 
     @PutMapping
+    @Operation(summary = "Switch the base currency (all rates recalculated; new base must have a rate)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Base currency updated"),
+            @ApiResponse(responseCode = "400", description = "New base currency has no defined rate")
+    })
     public SettingsResponse set(@Valid @RequestBody SettingsRequest request) {
         return settingsService.setBaseCurrency(
                 request.baseCurrency().trim().toUpperCase(Locale.ROOT));

@@ -39,6 +39,8 @@ class AccountApiTest {
     private AccountRepository accountRepository;
     @Autowired
     private CurrencyRepository currencyRepository;
+    @Autowired
+    private tools.jackson.databind.ObjectMapper objectMapper;
 
     private static final String JSON = MediaType.APPLICATION_JSON_VALUE;
 
@@ -66,11 +68,20 @@ class AccountApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currency").value("EUR"));
 
-        // Domain 4.4 rule 5: CURRENCY(EUR, null) row created implicitly
-        mockMvc.perform(get("/api/currencies"))
+        // Domain 4.4 rule 5: CURRENCY(EUR, null) row created implicitly.
+        // The null rate is OMITTED from the JSON (non_null inclusion, §6 envelope
+        // convention) — the EUR entry exists and carries no rate key.
+        MvcResult result = mockMvc.perform(get("/api/currencies"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.code == 'EUR')].exchangeRateToBase")
-                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+                .andReturn();
+        tools.jackson.databind.JsonNode root = objectMapper
+                .readTree(result.getResponse().getContentAsString());
+        tools.jackson.databind.JsonNode eur = java.util.stream.StreamSupport
+                .stream(root.spliterator(), false)
+                .filter(n -> "EUR".equals(n.get("code").asText()))
+                .findFirst()
+                .orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(eur.has("exchangeRateToBase")).isFalse();
     }
 
     @Test

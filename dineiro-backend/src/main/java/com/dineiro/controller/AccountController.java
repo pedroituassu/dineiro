@@ -6,6 +6,9 @@ import com.dineiro.dto.PageResponse;
 import com.dineiro.dto.RecalcResponse;
 import com.dineiro.service.AccountService;
 import com.dineiro.service.PaginationSupport;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.Set;
@@ -37,12 +40,20 @@ public class AccountController {
     }
 
     @PostMapping
+    @Operation(summary = "Create an account (unique name, initial balance, currency, color)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Created"),
+            @ApiResponse(responseCode = "400", description = "Validation error"),
+            @ApiResponse(responseCode = "409", description = "Duplicate name")
+    })
     public ResponseEntity<AccountResponse> create(@Valid @RequestBody AccountRequest request) {
         AccountResponse created = accountService.create(request);
         return ResponseEntity.created(URI.create("/api/accounts/" + created.id())).body(created);
     }
 
     @GetMapping
+    @Operation(summary = "List active accounts (?includeInactive=true to include inactive)")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Paginated accounts"))
     public PageResponse<AccountResponse> list(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
@@ -54,22 +65,42 @@ public class AccountController {
 
     /** Domain 4.3 rule 7: audit — recalculate all balances from zero. */
     @GetMapping("/recalc")
+    @Operation(summary = "Audit: recalculate all account balances from zero (Domain 4.3 rule 7)")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Recalculated balances"))
     public RecalcResponse recalc() {
         return accountService.recalcAll();
     }
 
     @GetMapping("/{id}")
+    @Operation(summary = "Get an account")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Account"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public AccountResponse get(@PathVariable UUID id) {
         return accountService.get(id);
     }
 
     @PutMapping("/{id}")
+    @Operation(summary = "Update an account (initial_balance change triggers recalculation)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Updated account"),
+            @ApiResponse(responseCode = "400", description = "Validation error"),
+            @ApiResponse(responseCode = "404", description = "Not found"),
+            @ApiResponse(responseCode = "409", description = "Duplicate name")
+    })
     public AccountResponse update(@PathVariable UUID id, @Valid @RequestBody AccountRequest request) {
         return accountService.update(id, request);
     }
 
     /** Domain 4.9.2 (S6): mode=logical|physical required when the account has history. */
-    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete an account (mode=logical|physical required with history)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Deleted"),
+            @ApiResponse(responseCode = "400", description = "mode required or invalid"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public ResponseEntity<Void> delete(@PathVariable UUID id,
                                        @RequestParam(required = false) String mode) {
         accountService.delete(id, mode);

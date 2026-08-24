@@ -53,4 +53,28 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiError("Resource already exists.", "DUPLICATE_RESOURCE"));
     }
+
+    /** Framework-level type conversion errors (e.g., malformed UUID in path/query) → 400 envelope. */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError("Invalid value for parameter '" + ex.getName() + "'.",
+                        "INVALID_PARAMETER", ex.getName()));
+    }
+
+    /** Unknown URL → 404 with the §6 envelope. */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResourceFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError("Resource not found.", "NOT_FOUND"));
+    }
+
+    /** Any other unexpected error → 500 envelope (never leak internals). */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError> handleUnexpected(Exception ex) {
+        log.error("Unexpected error mapped to 500", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ApiError("Internal server error.", "INTERNAL_ERROR"));
+    }
 }

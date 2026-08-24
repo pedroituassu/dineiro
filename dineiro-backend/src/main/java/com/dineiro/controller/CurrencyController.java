@@ -3,6 +3,9 @@ package com.dineiro.controller;
 import com.dineiro.dto.CurrencyRateRequest;
 import com.dineiro.dto.CurrencyResponse;
 import com.dineiro.service.CurrencyService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Locale;
@@ -27,11 +30,19 @@ public class CurrencyController {
     }
 
     @GetMapping
+    @Operation(summary = "List currencies")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Currencies"))
     public List<CurrencyResponse> list() {
         return currencyService.list();
     }
 
     @PutMapping("/{code}")
+    @Operation(summary = "Set a currency's exchange rate to base (implicitly created on first use)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Rate updated"),
+            @ApiResponse(responseCode = "400", description = "Invalid rate"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
     public CurrencyResponse setRate(@PathVariable String code,
                                     @Valid @RequestBody CurrencyRateRequest request) {
         return currencyService.setRate(code.trim().toUpperCase(Locale.ROOT),
