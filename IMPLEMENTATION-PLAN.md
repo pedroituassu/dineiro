@@ -103,6 +103,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | ADR-001..007 | Constraints to honor (source of truth; rate on currency; closed semantics; template as transaction mold; startup catch-up; counterparty w/o type; from-zero cache) | S1–S6 (mapped in each slice) |
 | ADR-008 | Springdoc 3.x for Spring Boot 4.x (2.6.x incompatible with Spring Framework 7) | S0, S7 |
 | ADR-009 | `active` state columns on ACCOUNT/COUNTERPARTY (logical deletion per Domain 4.9) | S1, S2, S4, S6 |
+| ADR-010 | Persist TRANSFER destination side (`destination_value`, `destination_currency`) for deterministic recalc (KPI 03) | S3 |
 | KPI 04 | Startup < 8 s | S0 |
 
 ---
@@ -141,8 +142,8 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S1.
 
 ### S3 — Transactions + balance engine (the heart)
-- **Spec refs:** FR03, FR06; NFR01; 4.1 (all), 4.2 (all), 4.3 (rules 1–7); endpoints 12–15, 25; KPI 03; ADR-003, ADR-007.
-- **Scope:** One-off transaction create/update/delete with closed semantics and per-type validations (INCOME→internal destination; EXPENSE→internal source; TRANSFER→both internal, distinct); `_custom` free text always populated (counterparty selection also sets it); cross-currency transfer conversion `base = value×rate(source)`, `destination = base÷rate(dest)` with 400 refusal if any rate null; per-account balance cache with **from-zero** recalculation after every write, atomic (same DB transaction), union of old+new accounts on edit, only confirmed `date<=today`; `GET /api/transactions` with pagination + filters (FR06); `GET /api/accounts/recalc` full audit; KPI 03 automated test (persisted == derived, zero divergence, incl. transfers net-zero on totals).
+- **Spec refs:** FR03, FR06; NFR01; 4.1 (all), 4.2 (all), 4.3 (rules 1–7); endpoints 12–15, 25; KPI 03; ADR-003, ADR-007, ADR-010 (destination side persisted).
+- **Scope:** One-off transaction create/update/delete with closed semantics and per-type validations (INCOME→internal destination; EXPENSE→internal source; TRANSFER→both internal, distinct); `_custom` free text always populated (counterparty selection also sets it); cross-currency transfer conversion `base = value×rate(source)`, `destination = base÷rate(dest)` with 400 refusal if any rate null; destination side persisted (ADR-010); per-account balance cache with **from-zero** recalculation after every write, atomic (same DB transaction), union of old+new accounts on edit, only confirmed `date<=today`; `GET /api/transactions` with pagination + filters (FR06); `GET /api/accounts/recalc` full audit; KPI 03 automated test (persisted == derived, zero divergence, incl. transfers net-zero on totals).
 - **DoD / acceptance:**
   - Every 4.1 validation returns the exact spec messages + `code` + `field`.
   - Edit scenarios (account change, type change, past→future, value change) recalc the right account unions.
@@ -222,4 +223,4 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 ---
 
-**Plan revision:** v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
+**Plan revision:** v4 — ADR-010 applied (TRANSFER destination side persisted for deterministic recalc; §3.6 + S3 scope updated). v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
