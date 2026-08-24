@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest(properties = {
         "app.security.enabled=true",
-        "spring.datasource.url=jdbc:sqlite:build/s0-security-enabled-test.db"
+        "spring.datasource.url=jdbc:sqlite:build/s0-security-enabled-test.db?foreign_keys=on"
 })
 @ActiveProfiles("local")
 @AutoConfigureMockMvc

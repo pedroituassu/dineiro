@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * context loads on the local profile, Flyway baseline applies, and
  * /swagger-ui.html responds.
  */
-@SpringBootTest(properties = "spring.datasource.url=jdbc:sqlite:build/s0-context-test.db")
+@SpringBootTest(properties = "spring.datasource.url=jdbc:sqlite:build/s0-context-test.db?foreign_keys=on")
 @ActiveProfiles("local")
 @AutoConfigureMockMvc
 class DineiroApplicationTests {
