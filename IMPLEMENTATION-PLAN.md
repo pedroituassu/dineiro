@@ -102,6 +102,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | 8.2, 8.6 | React + TS + Vite, Tailwind, Recharts, Context+Zustand, `ITransactionService`/`RemoteTransactionService`, `VITE_BACKEND_MODE=local\|remote` | S8 |
 | ADR-001..007 | Constraints to honor (source of truth; rate on currency; closed semantics; template as transaction mold; startup catch-up; counterparty w/o type; from-zero cache) | S1–S6 (mapped in each slice) |
 | ADR-008 | Springdoc 3.x for Spring Boot 4.x (2.6.x incompatible with Spring Framework 7) | S0, S7 |
+| ADR-009 | `active` state columns on ACCOUNT/COUNTERPARTY (logical deletion per Domain 4.9) | S1, S2, S4, S6 |
 | KPI 04 | Startup < 8 s | S0 |
 
 ---
@@ -119,8 +120,8 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** none. **Blocks:** all.
 
 ### S1 — Persistence model
-- **Spec refs:** §5 ERD; 4.3 (cache is a column); ADR-002, ADR-006, ADR-007.
-- **Scope:** Entities for `ACCOUNT` (incl. `balance` cache + `initial_balance`), `CURRENCY`, `APP_SETTINGS` (singleton), `CATEGORY`, `COUNTERPARTY` (no INTERNAL/EXTERNAL type — ADR-006), `RECURRING_TEMPLATE` (full source/destination structure — ADR-004), `SKIPPED_OCCURRENCE`, `TRANSACTION` (incl. `is_confirmed`); Flyway migration(s); enums (`INCOME/EXPENSE/TRANSFER`, `DAILY/WEEKLY/MONTHLY/YEARLY`); uniqueness: account name, currency code; decimals stored losslessly (SQLite via `hibernate-community-dialects`).
+- **Spec refs:** §5 ERD; 4.3 (cache is a column); ADR-002, ADR-006, ADR-007, ADR-009 (active columns).
+- **Scope:** Entities for `ACCOUNT` (incl. `balance` cache + `initial_balance` + `active` per ADR-009), `CURRENCY`, `APP_SETTINGS` (singleton), `CATEGORY`, `COUNTERPARTY` (no INTERNAL/EXTERNAL type — ADR-006; `active` per ADR-009), `RECURRING_TEMPLATE` (full source/destination structure — ADR-004), `SKIPPED_OCCURRENCE`, `TRANSACTION` (incl. `is_confirmed`); Flyway migration(s); enums (`INCOME/EXPENSE/TRANSFER`, `DAILY/WEEKLY/MONTHLY/YEARLY`); uniqueness: account name, currency code; decimals stored losslessly (SQLite via `hibernate-community-dialects`, TEXT columns).
 - **DoD / acceptance:**
   - Schema matches the ERD field-for-field; migration applies cleanly (local profile).
   - All FK relationships per ERD; `CURRENCY.code` unique; `ACCOUNT.name` unique.
@@ -221,4 +222,4 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 ---
 
-**Plan revision:** v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
+**Plan revision:** v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
