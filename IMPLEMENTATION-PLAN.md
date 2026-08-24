@@ -95,12 +95,13 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 | Ref | Constraint / ADR | Applies to |
 | --- | --- | --- |
-| 8.1 | Java 25 (LTS), Spring Boot 4.1.x, Spring Data JPA + Hibernate 7.x + Flyway, Jakarta Validation 3.1, Springdoc 2.6.x, Gradle (Kotlin DSL), SQLite + PostgreSQL drivers | S0 |
+| 8.1 | Java 25 (LTS), Spring Boot 4.1.x, Spring Data JPA + Hibernate 7.x + Flyway, Jakarta Validation 3.1, Springdoc 3.1.x (ADR-008), Gradle (Kotlin DSL), SQLite + PostgreSQL drivers | S0 |
 | 8.3 | `application-local.properties` (SQLite `dineiro.db`) / `application-prod.properties` (PostgreSQL) | S0 |
 | 8.4 | Package layout `com.dineiro.{config,controller,service,repository,entity}` + `db/migration` | S0 |
 | 8.5 | Single source of truth = SQLite via API; no browser DB; `app.security.enabled=false` filter in local; JWT in prod | S0 (filter), S8 (mode) |
 | 8.2, 8.6 | React + TS + Vite, Tailwind, Recharts, Context+Zustand, `ITransactionService`/`RemoteTransactionService`, `VITE_BACKEND_MODE=local\|remote` | S8 |
 | ADR-001..007 | Constraints to honor (source of truth; rate on currency; closed semantics; template as transaction mold; startup catch-up; counterparty w/o type; from-zero cache) | S1–S6 (mapped in each slice) |
+| ADR-008 | Springdoc 3.x for Spring Boot 4.x (2.6.x incompatible with Spring Framework 7) | S0, S7 |
 | KPI 04 | Startup < 8 s | S0 |
 
 ---
@@ -108,7 +109,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 ## 4. Slice definitions
 
 ### S0 — Foundation (backend skeleton)
-- **Spec refs:** §8.1, 8.3, 8.4, 8.5, KPI 04; ADR-001.
+- **Spec refs:** §8.1, 8.3, 8.4, 8.5, KPI 04; ADR-001, ADR-008.
 - **Scope:** `git init` + baseline commit of `specs.md`/`specs.pt.md`/this plan; Gradle project `dineiro-backend/` per §8.4; Spring Boot 4.1.x app with `com.dineiro` packages; `application.properties` + `local`/`prod` profiles; SQLite driver configured; Flyway wired (baseline migration); Springdoc (Swagger UI at `/swagger-ui.html`); `OncePerRequestFilter` honoring `app.security.enabled=false` (local: allow all; prod: require JWT — validation stub for MVP); persistence lives only in the back-end (no browser DB — nothing to do in S0 beyond not adding one).
 - **DoD / acceptance:**
   - `./gradlew bootRun` starts in **< 8 s** on the local profile (KPI 04, measured).
@@ -220,4 +221,4 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 ---
 
-**Plan revision:** v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
+**Plan revision:** v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.

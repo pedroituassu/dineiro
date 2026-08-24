@@ -498,7 +498,7 @@ erDiagram
 | **Framework** | **Spring Boot 4.1.x** | Based on Spring Framework 7.0. Compatible with Jakarta EE 11, "first-class" support for Java 25 and Virtual Threads, and mature native DI. |
 | **ORM / Persistence** | **Spring Data JPA** + **Hibernate 7.x** + **Flyway** | Robust abstraction. We will use `hibernate-community-dialects` for the SQLite dialect in the local profile, and `PostgreSQLDialect` in the production profile. |
 | **Validation** | **Jakarta Validation 3.1** (with Hibernate Validator) | Jakarta EE 11 standard, integrated into Spring Boot 4.1. |
-| **API Documentation** | **Springdoc OpenAPI 2.6.x** | Automatic Swagger/OpenAPI 3.1 generation for the endpoints (ex-NFR04; accessible at `/swagger-ui.html`). |
+| **API Documentation** | **Springdoc OpenAPI 3.1.x** | Automatic Swagger/OpenAPI 3.1 generation for the endpoints (ex-NFR04; accessible at `/swagger-ui.html`). The 2.6.x line targets Spring Boot 3.x and cannot run on Spring Boot 4.x — see ADR-008. |
 | **Build Management** | **Gradle (Kotlin DSL)** | Clear and flexible management, with typed build scripts and better caching. |
 | **Dependency Injection** | Spring IoC (constructor injection) | Native and robust. |
 | **JDBC Drivers** | SQLite: `org.xerial:sqlite-jdbc` (compatible with Java 25)  <br>PostgreSQL: `org.postgresql:postgresql` | Enable local/server portability (NFR02). |
@@ -655,3 +655,9 @@ const transactionService = new RemoteTransactionService(axios.create({ baseURL: 
 - **Context**: the balance was described as a "cache", but the mathematical rule was ambiguous (a global sum would cause double counting with transfers).
 - **Decision**: `balance(account) = initial_balance(account) + Σ (movements that impact the account)`, with **from-zero** recalculation (not incremental) after each write, covering **all** affected accounts (union of old/new versions on edit), in the same database transaction (atomicity).
 - **Consequences**: verifiable per-account invariant (KPI 03); audit endpoint for manual correction; predictable behavior for transfers and multi-account edits.
+
+#### ADR-008 — Springdoc 3.x for Spring Boot 4.x
+
+- **Context**: section 8.1 pinned `springdoc-openapi` 2.6.x for API documentation. That line is built against Spring Boot 3.x / Spring Framework 6 and cannot run on the pinned stack (Spring Boot 4.1.x, Spring Framework 7, Jakarta EE 11): the pinned version is **unavailable for the pinned stack at build time**. The Springdoc 3.x line is the first to support Spring Boot 4 / Spring Framework 7.
+- **Decision**: upgrade the API documentation dependency from springdoc-openapi 2.6.x to **springdoc-openapi 3.1.x (3.1.0)**, keeping the same purpose — automatic Swagger/OpenAPI 3.1 generation for the endpoints (ex-NFR04), accessible at `/swagger-ui.html`.
+- **Consequences**: Swagger UI remains at `/swagger-ui.html` and OpenAPI 3.1 generation is preserved; the section 8.1 table and the plan traceability (§3.6) are updated; there is **no functional impact** on Parts I and II (documentation is an implementation concern, per the three-level split).
