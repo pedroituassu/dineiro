@@ -6,9 +6,11 @@ import com.dineiro.dto.PageResponse;
 import com.dineiro.dto.RecalcResponse;
 import com.dineiro.entity.Account;
 import com.dineiro.entity.Currency;
+import com.dineiro.entity.Transaction;
 import com.dineiro.exception.ApiException;
 import com.dineiro.repository.AccountRepository;
 import com.dineiro.repository.CurrencyRepository;
+import com.dineiro.repository.TransactionRepository;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -32,13 +34,16 @@ public class AccountService {
 
     private final AccountRepository accountRepository;
     private final CurrencyRepository currencyRepository;
+    private final TransactionRepository transactionRepository;
     private final BalanceRecalculationService balanceRecalculationService;
 
     public AccountService(AccountRepository accountRepository,
                           CurrencyRepository currencyRepository,
+                          TransactionRepository transactionRepository,
                           BalanceRecalculationService balanceRecalculationService) {
         this.accountRepository = accountRepository;
         this.currencyRepository = currencyRepository;
+        this.transactionRepository = transactionRepository;
         this.balanceRecalculationService = balanceRecalculationService;
     }
 
@@ -98,6 +103,57 @@ public class AccountService {
         return new RecalcResponse(all.size(), all.stream()
                 .map(a -> new RecalcResponse.RecalcAccount(a.getId(), a.getName(), a.getBalance()))
                 .toList());
+    }
+
+    /**
+     * Domain 4.9.2 (S6): account deletion.
+     * <ul>
+     *   <li>No transaction history → direct PHYSICAL deletion.</li>
+     *   <li>With history → {@code mode} is REQUIRED (4.9.5: never silent):
+     *       {@code logical} (inactive: hidden from lists/charts/forecast/totals,
+     *       data + balance kept, includeInactive restores) or {@code physical}
+     *       (account + ALL its transactions deleted; balances of the OTHER
+     *       affected accounts recalculated from zero).</li>
+     * </ul>
+     */
+    @Transactional
+    public void delete(UUID id, String mode) {
+        Account account = requireAccount(id);
+        boolean hasHistory = transactionRepository.existsImpacting(id);
+        if (!hasHistory) {
+            accountRepository.delete(account);
+            return;
+        }
+        if (mode == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "DELETE_MODE_REQUIRED",
+                    "Account has transaction history; choose mode=logical or mode=physical.",
+                    "mode");
+        }
+        if (mode.equals("logical")) {
+            account.setActive(false); // 4.9.2 logical: disappears from lists/charts/forecast
+            accountRepository.save(account);
+            return;
+        }
+        if (mode.equals("physical")) {
+            List<Transaction> impacting = transactionRepository.findBySourceAccountIdOrDestinationAccountId(id);
+            java.util.LinkedHashSet<UUID> otherAffected = new java.util.LinkedHashSet<>();
+            for (Transaction tx : impacting) {
+                if (tx.getSourceAccount() != null && !id.equals(tx.getSourceAccount().getId())) {
+                    otherAffected.add(tx.getSourceAccount().getId());
+                }
+                if (tx.getDestinationAccount() != null && !id.equals(tx.getDestinationAccount().getId())) {
+                    otherAffected.add(tx.getDestinationAccount().getId());
+                }
+            }
+            transactionRepository.deleteAll(impacting);
+            accountRepository.delete(account);
+            for (UUID otherId : otherAffected) {
+                balanceRecalculationService.recalculate(requireAccount(otherId));
+            }
+            return;
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DELETE_MODE",
+                "mode must be 'logical' or 'physical'.", "mode");
     }
 
     private Account requireAccount(UUID id) {

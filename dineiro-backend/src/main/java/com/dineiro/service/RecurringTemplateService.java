@@ -8,6 +8,7 @@ import com.dineiro.entity.Category;
 import com.dineiro.entity.Counterparty;
 import com.dineiro.entity.RecurrenceInterval;
 import com.dineiro.entity.RecurringTemplate;
+import com.dineiro.entity.SkippedOccurrence;
 import com.dineiro.entity.Transaction;
 import com.dineiro.entity.TransactionType;
 import com.dineiro.exception.ApiException;
@@ -151,6 +152,84 @@ public class RecurringTemplateService {
             recalcAffected(template);
         }
         return new ConfirmResponse(createdIds.size(), createdIds);
+    }
+
+    /**
+     * Domain 4.9.4 (S6): occurrence deletion — ALWAYS physical; the user chooses the scope.
+     * <ul>
+     *   <li>{@code occurrence}: the selected occurrence is deleted/discarded and recorded
+     *       in SKIPPED_OCCURRENCE so it is NEVER regenerated nor confirmed (not even by
+     *       the Domain 4.7 catch-up).</li>
+     *   <li>{@code series-from}: the selected occurrence and all subsequent ones are
+     *       deleted and the series TERMINATED: {@code end_date = day before the
+     *       deleted occurrence}.</li>
+     *   <li>{@code all}: deletes the template and ALL confirmed transactions generated
+     *       by it (balance recalculation); no future occurrence is generated.</li>
+     * </ul>
+     */
+    @Transactional
+    public void delete(UUID templateId, String scope, LocalDate date) {
+        RecurringTemplate template = requireTemplate(templateId);
+        if (scope == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "DELETE_SCOPE_REQUIRED",
+                    "Choose a deletion scope: occurrence, series-from or all.", "scope");
+        }
+        switch (scope) {
+            case "occurrence" -> deleteOccurrence(template, date);
+            case "series-from" -> deleteSeriesFrom(template, date);
+            case "all" -> deleteWholeSeries(template);
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DELETE_SCOPE",
+                    "scope must be occurrence, series-from or all.", "scope");
+        }
+    }
+
+    private void deleteOccurrence(RecurringTemplate template, LocalDate date) {
+        if (date == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OCCURRENCE_DATE_REQUIRED",
+                    "scope=occurrence requires the date query parameter.", "date");
+        }
+        if (skippedOccurrenceRepository.existsByTemplateIdAndOccurrenceDate(template.getId(), date)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OCCURRENCE_ALREADY_SKIPPED",
+                    "This occurrence was already deleted/skipped.", "date");
+        }
+        // Confirmed → delete the transaction (balance recalculation); unconfirmed → discard.
+        transactionRepository.findByTemplateId(template.getId()).stream()
+                .filter(tx -> tx.getDate().equals(date) && tx.isConfirmed())
+                .findFirst()
+                .ifPresent(tx -> {
+                    transactionRepository.delete(tx);
+                    recalcAffected(template);
+                });
+        // Never regenerated nor confirmed again (Domain 4.9.4)
+        skippedOccurrenceRepository.save(new SkippedOccurrence(template, date));
+    }
+
+    private void deleteSeriesFrom(RecurringTemplate template, LocalDate date) {
+        if (date == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OCCURRENCE_DATE_REQUIRED",
+                    "scope=series-from requires the date query parameter.", "date");
+        }
+        transactionRepository.findByTemplateId(template.getId()).stream()
+                .filter(tx -> !tx.getDate().isBefore(date) && tx.isConfirmed())
+                .forEach(tx -> {
+                    transactionRepository.delete(tx);
+                    recalcAffected(template);
+                });
+        // Terminate the series: end_date = the day before the deleted occurrence (4.9.4)
+        template.setEndDate(date.minusDays(1));
+        templateRepository.save(template);
+    }
+
+    private void deleteWholeSeries(RecurringTemplate template) {
+        List<Transaction> generated = transactionRepository.findByTemplateId(template.getId()).stream()
+                .filter(Transaction::isConfirmed)
+                .toList();
+        if (!generated.isEmpty()) {
+            transactionRepository.deleteAll(generated);
+            recalcAffected(template);
+        }
+        skippedOccurrenceRepository.deleteByTemplateId(template.getId()); // FK cleanup
+        templateRepository.delete(template);
     }
 
     private RecurringTemplate buildTemplate(RecurringTemplateRequest request) {

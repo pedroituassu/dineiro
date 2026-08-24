@@ -11,6 +11,7 @@ import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,5 +66,13 @@ public class AccountController {
     @PutMapping("/{id}")
     public AccountResponse update(@PathVariable UUID id, @Valid @RequestBody AccountRequest request) {
         return accountService.update(id, request);
+    }
+
+    /** Domain 4.9.2 (S6): mode=logical|physical required when the account has history. */
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id,
+                                       @RequestParam(required = false) String mode) {
+        accountService.delete(id, mode);
+        return ResponseEntity.noContent().build();
     }
 }

@@ -10,12 +10,14 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -56,5 +58,20 @@ public class RecurringTemplateController {
                                    @RequestBody(required = false) ConfirmRequest request) {
         return recurringTemplateService.confirm(id,
                 request == null ? null : request.occurrenceDate());
+    }
+
+    /**
+     * Domain 4.9.4 (S6): scoped deletion — scope=occurrence|series-from|all, with
+     * the date query param for occurrence/series-from. Always physical; never silent.
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id,
+                                       @RequestParam(required = false) String scope,
+                                       @RequestParam(required = false)
+                                       @org.springframework.format.annotation.DateTimeFormat(
+                                               iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+                                       java.time.LocalDate date) {
+        recurringTemplateService.delete(id, scope, date);
+        return ResponseEntity.noContent().build();
     }
 }

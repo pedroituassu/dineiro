@@ -8,4 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface SkippedOccurrenceRepository extends JpaRepository<SkippedOccurrence, UUID> {
 
     boolean existsByTemplateIdAndOccurrenceDate(UUID templateId, LocalDate occurrenceDate);
+
+    void deleteByTemplateId(UUID templateId);
 }

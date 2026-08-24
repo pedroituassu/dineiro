@@ -14,6 +14,21 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID>,
 
     List<Transaction> findByCategoryId(UUID categoryId);
 
+    List<Transaction> findByTemplateId(UUID templateId);
+
+    /** Any transaction touching the account as source or destination (Domain 4.9.2). */
+    @Query("select case when count(t) > 0 then true else false end from Transaction t "
+            + "where t.sourceAccount.id = :id or t.destinationAccount.id = :id")
+    boolean existsImpacting(@Param("id") UUID accountId);
+
+    /** All transactions touching the account (physical account deletion, 4.9.2). */
+    @Query("select t from Transaction t where t.sourceAccount.id = :id or t.destinationAccount.id = :id")
+    List<Transaction> findBySourceAccountIdOrDestinationAccountId(@Param("id") UUID accountId);
+
+    boolean existsByCounterpartyId(UUID counterpartyId);
+
+    List<Transaction> findByCounterpartyId(UUID counterpartyId);
+
     /** All confirmed transactions with date in [from, to] (forecast day-impacts). */
     @Query("select t from Transaction t where t.isConfirmed = true and t.date between :from and :to")
     List<Transaction> findConfirmedBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);

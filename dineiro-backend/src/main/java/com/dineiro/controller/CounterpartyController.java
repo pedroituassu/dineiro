@@ -8,6 +8,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,5 +46,13 @@ public class CounterpartyController {
     @PutMapping("/{id}")
     public CounterpartyResponse update(@PathVariable UUID id, @Valid @RequestBody CounterpartyRequest request) {
         return counterpartyService.update(id, request);
+    }
+
+    /** Domain 4.9.3 (S6): mode=logical|physical required when the counterparty is in use. */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id,
+                                       @RequestParam(required = false) String mode) {
+        counterpartyService.delete(id, mode);
+        return ResponseEntity.noContent().build();
     }
 }
