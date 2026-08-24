@@ -47,6 +47,12 @@ public class SettingsService {
         return toResponse(requireSingleton());
     }
 
+    /** Current base currency (used by the forecast engine — Domain 4.5 consolidation). */
+    @Transactional(readOnly = true)
+    public String currentBaseCurrency() {
+        return requireSingleton().getBaseCurrency();
+    }
+
     @Transactional
     public SettingsResponse setBaseCurrency(String newBase) {
         AppSettings settings = requireSingleton();

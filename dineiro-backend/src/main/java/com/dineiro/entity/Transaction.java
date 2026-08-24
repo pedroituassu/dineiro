@@ -95,6 +95,16 @@ public class Transaction {
     @JoinColumn(name = "counterparty_id")
     private Counterparty counterparty;
 
+    /**
+     * Link to the recurring template that generated this transaction (ADR-011):
+     * set by the Domain 4.7 catch-up and the on-demand confirm endpoint. Used for
+     * catch-up idempotency ("already-confirmed occurrences are not recreated")
+     * and Domain 4.9.4 series deletion. Null for manual transactions.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "template_id")
+    private RecurringTemplate template;
+
     /** Confirmation state (Domain 4.2/4.3): only confirmed enters balances. */
     @Column(name = "is_confirmed", nullable = false)
     private boolean isConfirmed = true;
@@ -221,6 +231,14 @@ public class Transaction {
 
     public void setCounterparty(Counterparty counterparty) {
         this.counterparty = counterparty;
+    }
+
+    public RecurringTemplate getTemplate() {
+        return template;
+    }
+
+    public void setTemplate(RecurringTemplate template) {
+        this.template = template;
     }
 
     public boolean isConfirmed() {
