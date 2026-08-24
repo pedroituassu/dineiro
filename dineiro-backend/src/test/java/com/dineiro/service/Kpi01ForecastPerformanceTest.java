@@ -88,6 +88,7 @@ class Kpi01ForecastPerformanceTest {
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
 
         assertThat(response.points()).hasSize(1825); // inclusive end date
+        System.out.println("KPI 01 elapsed: " + elapsedMs + " ms (1,825 days × 300 templates, target < 300 ms)");
         assertThat(elapsedMs)
                 .as("KPI 01: 1,825 days × 300 templates must compute in < 300 ms (was %d ms)", elapsedMs)
                 .isLessThan(300);
