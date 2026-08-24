@@ -104,6 +104,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | ADR-008 | Springdoc 3.x for Spring Boot 4.x (2.6.x incompatible with Spring Framework 7) | S0, S7 |
 | ADR-009 | `active` state columns on ACCOUNT/COUNTERPARTY (logical deletion per Domain 4.9) | S1, S2, S4, S6 |
 | ADR-010 | Persist TRANSFER destination side (`destination_value`, `destination_currency`) for deterministic recalc (KPI 03) | S3 |
+| ADR-011 | `template_id` link on TRANSACTION (catch-up idempotency + series deletion) | S3, S5, S6 |
 | KPI 04 | Startup < 8 s | S0 |
 
 ---
@@ -223,4 +224,4 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 ---
 
-**Plan revision:** v4 — ADR-010 applied (TRANSFER destination side persisted for deterministic recalc; §3.6 + S3 scope updated). v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
+**Plan revision:** v5 — ADR-011 applied (`template_id` on TRANSACTION for Domain 4.7 idempotency + 4.9.4 series deletion; §3.6 + S3/S5/S6 refs updated). v4 — ADR-010 applied (TRANSFER destination side persisted for deterministic recalc; §3.6 + S3 scope updated). v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
