@@ -1,0 +1,18 @@
+# Local tooling (vendored JDK 25 / Gradle distributions — pinned tech, not source)
+.tools/
+
+# Gradle
+dineiro-backend/.gradle/
+dineiro-backend/build/
+
+# Local SQLite databases (NFR06: user data lives on the machine, never in VCS)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
