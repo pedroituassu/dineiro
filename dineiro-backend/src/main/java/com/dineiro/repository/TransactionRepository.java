@@ -12,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 public interface TransactionRepository extends JpaRepository<Transaction, UUID>,
         JpaSpecificationExecutor<Transaction> {
 
+    List<Transaction> findByCategoryId(UUID categoryId);
+
     /**
      * Confirmed transactions with date &lt;= cutoff that impact the given account
      * (as source or destination) — the exact scope of the balance formula
