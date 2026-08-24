@@ -171,8 +171,9 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public PageResponse<TransactionResponse> list(LocalDate dateFrom, LocalDate dateTo,
                                                   UUID categoryId, UUID accountId, UUID counterpartyId,
-                                                  String q, Pageable pageable) {
-        Specification<Transaction> spec = buildFilter(dateFrom, dateTo, categoryId, accountId, counterpartyId, q);
+                                                  UUID templateId, String q, Pageable pageable) {
+        Specification<Transaction> spec = buildFilter(dateFrom, dateTo, categoryId, accountId,
+                counterpartyId, templateId, q);
         Page<Transaction> page = transactionRepository.findAll(spec, pageable);
         return new PageResponse<>(
                 page.getContent().stream().map(this::toResponse).toList(),
@@ -293,10 +294,10 @@ public class TransactionService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TRANSACTION_NOT_FOUND", "Transaction not found."));
     }
 
-    /** FR06 filters: dateFrom, dateTo, categoryId, accountId, counterpartyId, q. */
+    /** FR06 filters + additive templateId (S8: affected-count for template deletion, 4.9.4). */
     private Specification<Transaction> buildFilter(LocalDate dateFrom, LocalDate dateTo,
                                                    UUID categoryId, UUID accountId, UUID counterpartyId,
-                                                   String q) {
+                                                   UUID templateId, String q) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (dateFrom != null) {
@@ -315,6 +316,9 @@ public class TransactionService {
             }
             if (counterpartyId != null) {
                 predicates.add(cb.equal(root.get("counterparty").get("id"), counterpartyId));
+            }
+            if (templateId != null) {
+                predicates.add(cb.equal(root.get("template").get("id"), templateId));
             }
             if (q != null && !q.isBlank()) {
                 String like = "%" + q.toLowerCase(Locale.ROOT) + "%";

@@ -59,6 +59,20 @@ public class RecurringTemplateController {
         return recurringTemplateService.list();
     }
 
+    /** Additive S8: occurrence dates for the FR07 confirm/skip simulation UI. */
+    @GetMapping("/{id}/occurrences")
+    @Operation(summary = "Occurrence dates of a template within a window (additive S8 extension)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Occurrence dates"),
+            @ApiResponse(responseCode = "404", description = "Not found")
+    })
+    public com.dineiro.dto.OccurrencesResponse occurrences(
+            @PathVariable UUID id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return recurringTemplateService.occurrences(id, startDate, endDate);
+    }
+
     @PutMapping("/{id}")
     @Operation(summary = "Update a recurring template")
     @ApiResponses({

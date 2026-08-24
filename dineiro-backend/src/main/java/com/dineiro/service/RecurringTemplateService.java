@@ -74,6 +74,15 @@ public class RecurringTemplateService {
         return toResponse(template);
     }
 
+    /** Additive S8: occurrence dates within [start, end] for the simulation UI. */
+    @Transactional(readOnly = true)
+    public com.dineiro.dto.OccurrencesResponse occurrences(UUID templateId,
+                                                           LocalDate start, LocalDate end) {
+        RecurringTemplate template = requireTemplate(templateId);
+        return new com.dineiro.dto.OccurrencesResponse(
+                occurrenceGenerator.occurrences(template, start, end), template.isAutoConfirm());
+    }
+
     @Transactional(readOnly = true)
     public List<RecurringTemplateResponse> list() {
         return templateRepository.findAll().stream().map(this::toResponse).toList();

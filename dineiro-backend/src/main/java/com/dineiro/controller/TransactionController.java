@@ -67,6 +67,7 @@ public class TransactionController {
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) UUID accountId,
             @RequestParam(required = false) UUID counterpartyId,
+            @RequestParam(required = false) UUID templateId,
             @RequestParam(required = false) String q) {
         PageRequest base = PaginationSupport.pageRequest(page, size, sort, SORTABLE);
         // Default ordering: date desc, createdAt desc (§6); createdAt always the tie-breaker
@@ -76,7 +77,8 @@ public class TransactionController {
             effective = effective.and(Sort.by(Sort.Direction.DESC, "createdAt"));
         }
         PageRequest pageable = PageRequest.of(base.getPageNumber(), base.getPageSize(), effective);
-        return transactionService.list(dateFrom, dateTo, categoryId, accountId, counterpartyId, q, pageable);
+        return transactionService.list(dateFrom, dateTo, categoryId, accountId, counterpartyId,
+                templateId, q, pageable);
     }
 
     @GetMapping("/{id}")
