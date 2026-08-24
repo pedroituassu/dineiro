@@ -43,6 +43,12 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Config cache is incompatible with the per-run DB cleanup; tests always execute anyway
+    notCompatibleWithConfigurationCache("per-run SQLite test database cleanup")
+    doFirst {
+        // Fresh SQLite test databases per run (integration tests assume empty state)
+        delete(fileTree("build") { include("*.db", "*.db-journal", "*.db-shm", "*.db-wal") })
+    }
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = false

@@ -20,7 +20,7 @@ export _JAVA_OPTIONS="-Djava.io.tmpdir=$ROOT/.tools/native-tmp"
 export GRADLE_OPTS="${GRADLE_OPTS:--XX:TieredStopAtLevel=1}"
 
 PORT="${PORT:-8080}"
-PROBE_URL="http://localhost:$PORT/swagger-ui/index.html"
+PROBE_URL="http://localhost:$PORT/api/settings"  # real API endpoint: back-end is up when it answers
 LOG="build/kpi04-bootrun.log"
 mkdir -p build
 
@@ -35,6 +35,8 @@ if port_busy; then echo "ERROR: port $PORT still in use by a previous instance";
 
 # Warm the Gradle daemon (development steady-state; outside the measured window)
 ./gradlew help --console=plain > /dev/null 2>&1 || true
+# Let a freshly started daemon settle (a real dev daemon is idle-warm, not mid-start)
+sleep 3
 
 # Fresh local DB so the measurement is not influenced by leftover state
 rm -f dineiro.db dineiro.db-journal dineiro.db-shm dineiro.db-wal
