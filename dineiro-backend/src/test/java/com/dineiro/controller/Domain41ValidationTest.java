@@ -171,6 +171,18 @@ class Domain41ValidationTest {
                 .andExpect(jsonPath("$.sourceCustom").value("Acme"));
     }
 
+    @Test
+    void templateTransferWithDistinctWalletsSucceeds() throws Exception {
+        // Positive recurring TRANSFER (two distinct internal wallets → 201) — closes the
+        // coverage gap noted by the independent verifier (FR05.3 / ADR-004).
+        mockMvc.perform(post("/api/recurring-templates").contentType(JSON)
+                        .content(tpl("TRANSFER", "50.00", wallet, wallet2, null, null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("TRANSFER"))
+                .andExpect(jsonPath("$.sourceAccountId").value(wallet.toString()))
+                .andExpect(jsonPath("$.destinationAccountId").value(wallet2.toString()));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private String tx(String type, String value, UUID source, UUID dest,
