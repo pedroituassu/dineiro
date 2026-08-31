@@ -28,20 +28,23 @@ export default function Templates() {
   const [count, setCount] = useState(12);               // occurrenceCount ("12 months")
   const [endDate, setEndDate] = useState('');
   const [lastDay, setLastDay] = useState(false);
+  const [formCurrency, setFormCurrency] = useState('');
   const [sourceWallet, setSourceWallet] = useState(''); // EXPENSE/TRANSFER
   const [destWallet, setDestWallet] = useState('');     // INCOME/TRANSFER
   const [formCounterparty, setFormCounterparty] = useState('');
   const [customText, setCustomText] = useState('');     // INCOME source / EXPENSE destination
   const [categoryId, setCategoryId] = useState('');
-  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]);
+  const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([]);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [counterparties, setCounterparties] = useState<{ id: string; name: string }[]>([]);
+  const [currencies, setCurrencies] = useState<string[]>([]);
 
   const load = () => {
     services.listTemplates().then(setItems).catch(() => undefined);
     services.listAccounts().then((p) => setAccounts(p.items)).catch(() => undefined);
     services.listCategories().then(setCategories).catch(() => undefined);
     services.listCounterparties().then(setCounterparties).catch(() => undefined);
+    services.listCurrencies().then((cs) => setCurrencies(cs.map((c) => c.code))).catch(() => undefined);
   };
   useEffect(() => { load(); }, [services]);
 
@@ -82,6 +85,7 @@ export default function Templates() {
         occurrenceCount: durationMode === 'count' ? count : undefined,
         endDate: durationMode === 'end-date' ? endDate : undefined,
         lastDayOfMonth: lastDay,
+        currency: formCurrency || undefined,
         // autoConfirm is omitted → defaults TRUE (ADR-013: implied automatic confirmation)
         categoryId,
         sourceAccountId: isIncome ? undefined : (sourceWallet || undefined),
@@ -92,7 +96,7 @@ export default function Templates() {
       };
       await services.createTemplate(body);
       setValue('100.00'); setSourceWallet(''); setDestWallet(''); setCustomText('');
-      setFormCounterparty(''); setCategoryId('');
+      setFormCounterparty(''); setCategoryId(''); setFormCurrency('');
       load();
     } catch (e) { setError(errMsg(e)); }
   };
@@ -167,6 +171,13 @@ export default function Templates() {
               <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border rounded px-2 py-1.5" />
             </label>
           )}
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Currency (optional)</span>
+            <select value={formCurrency} onChange={(e) => setFormCurrency(e.target.value)} className="border rounded px-2 py-1.5">
+              <option value="">inherit wallet</option>
+              {[...new Set(accounts.map((a) => a.currency).concat(currencies))].sort().map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
 
           {/* Wallet side (per type): INCOME → destination; EXPENSE/TRANSFER → source */}
           <label className="flex flex-col gap-1">
