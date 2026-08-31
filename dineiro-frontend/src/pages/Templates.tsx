@@ -1,9 +1,19 @@
-// Recurring templates (S8 — FR05): CRUD + on-demand confirm + scoped deletion
-// (occurrence / series-from / all — Domain 4.9.4).
+// Recurring templates (S8 — FR05): CRUD + scoped deletion (occurrence /
+// series-from / all — Domain 4.9.4). The template form exposes the SAME
+// source/destination structure as the transaction form (ADR-004): INCOME →
+// destination wallet required + source (counterparty | free text); EXPENSE →
+// source wallet required + destination (counterparty | free text); TRANSFER →
+// both internal wallets, distinct. autoConfirm is IMPLIED (default true,
+// ADR-013) — no checkbox, no manual confirm action (skip-only UX); the startup
+// catch-up confirms due occurrences automatically. Duration flow (FR05.4):
+// start date always asked, then X days/weeks/months/years (occurrenceCount) OR
+// an exact end date OR infinite.
 import { useEffect, useState } from 'react';
 import { useServices } from '../context/ServicesContext';
 import { errMsg } from '../utils/error';
 import type { RecurringTemplate, RecurringTemplateRequest } from '../api/types';
+
+type DurationMode = 'count' | 'end-date' | 'infinite';
 
 export default function Templates() {
   const services = useServices();
@@ -14,34 +24,77 @@ export default function Templates() {
   const [type, setType] = useState<RecurringTemplateRequest['type']>('EXPENSE');
   const [interval, setInterval] = useState<RecurringTemplateRequest['interval']>('MONTHLY');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [durationMode, setDurationMode] = useState<DurationMode>('count');
+  const [count, setCount] = useState(12);               // occurrenceCount ("12 months")
+  const [endDate, setEndDate] = useState('');
   const [lastDay, setLastDay] = useState(false);
-  const [accountId, setAccountId] = useState('');
+  const [sourceWallet, setSourceWallet] = useState(''); // EXPENSE/TRANSFER
+  const [destWallet, setDestWallet] = useState('');     // INCOME/TRANSFER
+  const [formCounterparty, setFormCounterparty] = useState('');
+  const [customText, setCustomText] = useState('');     // INCOME source / EXPENSE destination
   const [categoryId, setCategoryId] = useState('');
   const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [counterparties, setCounterparties] = useState<{ id: string; name: string }[]>([]);
 
   const load = () => {
     services.listTemplates().then(setItems).catch(() => undefined);
     services.listAccounts().then((p) => setAccounts(p.items)).catch(() => undefined);
     services.listCategories().then(setCategories).catch(() => undefined);
+    services.listCounterparties().then(setCounterparties).catch(() => undefined);
   };
   useEffect(() => { load(); }, [services]);
 
-  const submit = async () => {
-    setError(null);
-    try {
-      await services.createTemplate({
-        value, type, interval, startDate, autoConfirm, lastDayOfMonth: lastDay,
-        categoryId, sourceAccountId: accountId || undefined,
-      });
-      setValue('100.00'); setAccountId(''); load();
-    } catch (e) { setError(errMsg(e)); }
+  const isIncome = type === 'INCOME';
+  const isTransfer = type === 'TRANSFER';
+
+  const validate = (): string | null => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount <= 0) return 'Value must be a positive number.';
+    if (isIncome && !destWallet) return 'Income requires a destination wallet.';
+    if (!isIncome && !sourceWallet) return 'This template requires a source wallet.';
+    if (isTransfer) {
+      if (!destWallet) return 'Transfer requires a destination wallet.';
+      if (destWallet === sourceWallet) return 'Transfer source and destination must be different wallets.';
+    }
+    if (isIncome && !customText.trim() && !formCounterparty) {
+      return 'Income requires a source (counterparty or free text).';
+    }
+    if (!isIncome && !isTransfer && !customText.trim() && !formCounterparty) {
+      return 'Expense requires a destination (counterparty or free text).';
+    }
+    if (durationMode === 'count' && (!Number.isInteger(count) || count <= 0)) {
+      return 'Duration (count) must be a positive integer.';
+    }
+    if (durationMode === 'end-date' && !endDate) return 'End date is required in end-date mode.';
+    if (durationMode === 'end-date' && endDate < startDate) return 'End date must not be before the start date.';
+    if (!categoryId) return 'Category is required.';
+    return null;
   };
 
-  const confirm = async (id: string) => {
-    try { await services.confirmTemplate(id); load(); }
-    catch (e) { setError(errMsg(e)); }
+  const submit = async () => {
+    setError(null);
+    const problem = validate();
+    if (problem) { setError(problem); return; }
+    try {
+      const body: RecurringTemplateRequest = {
+        value, type, interval, startDate,
+        occurrenceCount: durationMode === 'count' ? count : undefined,
+        endDate: durationMode === 'end-date' ? endDate : undefined,
+        lastDayOfMonth: lastDay,
+        // autoConfirm is omitted → defaults TRUE (ADR-013: implied automatic confirmation)
+        categoryId,
+        sourceAccountId: isIncome ? undefined : (sourceWallet || undefined),
+        destinationAccountId: isIncome || isTransfer ? (destWallet || undefined) : undefined,
+        counterpartyId: formCounterparty || undefined,
+        sourceCustom: isIncome ? (customText || undefined) : undefined,
+        destinationCustom: !isIncome && !isTransfer ? (customText || undefined) : undefined,
+      };
+      await services.createTemplate(body);
+      setValue('100.00'); setSourceWallet(''); setDestWallet(''); setCustomText('');
+      setFormCounterparty(''); setCategoryId('');
+      load();
+    } catch (e) { setError(errMsg(e)); }
   };
 
   const [scopeTarget, setScopeTarget] = useState<RecurringTemplate | null>(null);
@@ -64,31 +117,111 @@ export default function Templates() {
 
       <div className="bg-white rounded-lg shadow p-4 mb-4">
         <h2 className="font-semibold mb-3">New template</h2>
-        <div className="grid md:grid-cols-9 gap-2 text-sm">
-          <select value={type} onChange={(e) => setType(e.target.value as RecurringTemplateRequest['type'])}
-                  className="border rounded px-2 py-1.5">
-            <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
-            <option value="TRANSFER">Transfer</option>
-          </select>
-          <input value={value} onChange={(e) => setValue(e.target.value)} className="border rounded px-2 py-1.5" />
-          <select value={interval} onChange={(e) => setInterval(e.target.value as RecurringTemplateRequest['interval'])}
-                  className="border rounded px-2 py-1.5">
-            <option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option>
-            <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
-          </select>
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border rounded px-2 py-1.5" />
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="border rounded px-2 py-1.5">
-            <option value="">— wallet —</option>
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="border rounded px-2 py-1.5">
-            <option value="">— category —</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <label className="flex items-center gap-1"><input type="checkbox" checked={autoConfirm}
-                 onChange={(e) => setAutoConfirm(e.target.checked)} /> auto</label>
-          <label className="flex items-center gap-1"><input type="checkbox" checked={lastDay}
-                 onChange={(e) => setLastDay(e.target.checked)} /> last day</label>
+        <p className="text-xs text-gray-500 mb-3">
+          Automatic confirmation is implied (ADR-013) — due occurrences are confirmed on startup; you only skip the ones you don&apos;t want.
+        </p>
+        <div className="grid md:grid-cols-8 gap-2 text-sm items-end">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Type</span>
+            <select value={type} onChange={(e) => setType(e.target.value as RecurringTemplateRequest['type'])}
+                    className="border rounded px-2 py-1.5">
+              <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
+              <option value="TRANSFER">Transfer</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Value</span>
+            <input value={value} onChange={(e) => setValue(e.target.value)} className="border rounded px-2 py-1.5" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Start date</span>
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border rounded px-2 py-1.5" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Interval</span>
+            <select value={interval} onChange={(e) => setInterval(e.target.value as RecurringTemplateRequest['interval'])}
+                    className="border rounded px-2 py-1.5">
+              <option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option>
+              <option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Duration</span>
+            <select value={durationMode} onChange={(e) => setDurationMode(e.target.value as DurationMode)}
+                    className="border rounded px-2 py-1.5">
+              <option value="count">X {interval.toLowerCase()}s</option>
+              <option value="end-date">Until end date</option>
+              <option value="infinite">Infinite</option>
+            </select>
+          </label>
+          {durationMode === 'count' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-gray-500">How many</span>
+              <input type="number" min={1} value={count} onChange={(e) => setCount(Number(e.target.value))}
+                     className="border rounded px-2 py-1.5" />
+            </label>
+          )}
+          {durationMode === 'end-date' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-gray-500">End date (exclusive)</span>
+              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border rounded px-2 py-1.5" />
+            </label>
+          )}
+
+          {/* Wallet side (per type): INCOME → destination; EXPENSE/TRANSFER → source */}
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">
+              {isIncome ? 'Destination (wallet, required)' : 'Source (wallet, required)'}
+            </span>
+            <select
+              value={isIncome ? destWallet : sourceWallet}
+              onChange={(e) => (isIncome ? setDestWallet(e.target.value) : setSourceWallet(e.target.value))}
+              className="border rounded px-2 py-1.5"
+            >
+              <option value="">— wallet —</option>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </label>
+
+          {isTransfer && (
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-gray-500">Destination (wallet, required)</span>
+              <select value={destWallet} onChange={(e) => setDestWallet(e.target.value)} className="border rounded px-2 py-1.5">
+                <option value="">— wallet —</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+          )}
+
+          {!isTransfer && (
+            <>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-gray-500">
+                  {isIncome ? 'Source (counterparty | free text)' : 'Destination (counterparty | free text)'}
+                </span>
+                <select value={formCounterparty} onChange={(e) => setFormCounterparty(e.target.value)} className="border rounded px-2 py-1.5">
+                  <option value="">— counterparty —</option>
+                  {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-gray-500">or free text</span>
+                <input value={customText} onChange={(e) => setCustomText(e.target.value)}
+                       placeholder={isIncome ? 'Source text' : 'Destination text'}
+                       className="border rounded px-2 py-1.5" />
+              </label>
+            </>
+          )}
+
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-gray-500">Category</span>
+            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="border rounded px-2 py-1.5">
+              <option value="">— category —</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={lastDay}
+                 onChange={(e) => setLastDay(e.target.checked)} /> last day of month</label>
           <button onClick={submit} className="bg-indigo-600 text-white rounded px-3 py-1.5 hover:bg-indigo-700">Create</button>
         </div>
       </div>
@@ -98,18 +231,17 @@ export default function Templates() {
           <li key={t.id} className="p-3 flex items-center justify-between text-sm">
             <span>
               {t.type} · {t.value} · {t.interval}
-              {t.autoConfirm ? ' · autoConfirm' : ''}
+              {t.occurrenceCount != null ? ` · ${t.occurrenceCount}×` : t.endDate ? ` · until ${t.endDate}` : ' · infinite'}
               {t.lastDayOfMonth ? ' · lastDay' : ''}
               <span className="text-gray-400 ml-2">start {t.startDate}</span>
             </span>
             <span className="space-x-3">
-              <button onClick={() => confirm(t.id)} className="text-indigo-600 hover:underline">Confirm due</button>
               <button onClick={async () => {
                   const page = await services.list({ templateId: t.id, size: 1 });
                   setAffected(page.totalItems); // Domain 4.9: inform affected records
                   setScopeTarget(t); setScope('occurrence');
                 }}
-                      className="text-red-600 hover:underline">Delete…</button>
+                      className="text-red-600 hover:underline">Skip/delete occurrence…</button>
             </span>
           </li>
         ))}
@@ -119,7 +251,7 @@ export default function Templates() {
       {scopeTarget && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
-            <h3 className="text-lg font-semibold mb-2">Delete occurrences (Domain 4.9.4)</h3>
+            <h3 className="text-lg font-semibold mb-2">Skip/delete occurrences (Domain 4.9.4)</h3>
             <p className="text-sm text-gray-600 mb-3">
               {affected} confirmed transaction(s) generated by this template.
             </p>

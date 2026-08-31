@@ -139,6 +139,11 @@ export class RemoteTransactionService implements ITransactionService {
     return res.data;
   }
 
+  /** ADR-015: delete a non-base currency's rate (the base rate is fixed at 1). */
+  async deleteCurrencyRate(code: string): Promise<void> {
+    await apiClient.delete(`/currencies/${code}/rate`);
+  }
+
   async getSettings(): Promise<Settings> {
     const res = await apiClient.get<Settings>('/settings');
     return res.data;

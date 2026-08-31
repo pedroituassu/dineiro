@@ -43,9 +43,13 @@ export default function Wallets() {
   };
 
   const askDelete = async (account: Account) => {
-    // affected count via the FR06 transaction filter (Domain 4.9: inform before confirming)
+    // affected count via the FR06 transaction filter (Domain 4.9: inform before
+    // confirming) + referencing templates (physical delete cascades them, FR01.2)
     const page = await services.list({ accountId: account.id, size: 1 });
-    setDeleting({ account, affected: page.totalItems });
+    const templates = await services.listTemplates().catch(() => []);
+    const templateCount = templates.filter((t) => t.sourceAccountId === account.id
+      || t.destinationAccountId === account.id).length;
+    setDeleting({ account, affected: page.totalItems + templateCount });
   };
 
   const doDelete = async (choice: DeleteChoice) => {

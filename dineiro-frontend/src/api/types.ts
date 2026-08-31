@@ -55,6 +55,7 @@ export interface Transaction {
   counterpartyId?: string;
   isConfirmed: boolean;
   createdAt: string;
+  description?: string; // ADR-012
 }
 
 export interface TransactionRequest {
@@ -68,6 +69,7 @@ export interface TransactionRequest {
   destinationAccountId?: string;
   sourceCustom?: string;
   destinationCustom?: string;
+  description?: string; // ADR-012
 }
 
 export interface RecurringTemplate {
@@ -76,6 +78,7 @@ export interface RecurringTemplate {
   type: TransactionType;
   startDate: string;
   endDate?: string;
+  occurrenceCount?: number; // ADR-013: quantity-first duration ("12 months")
   interval: RecurrenceInterval;
   autoConfirm: boolean;
   lastDayOfMonth: boolean;
@@ -93,8 +96,9 @@ export interface RecurringTemplateRequest {
   type: TransactionType;
   startDate: string;
   endDate?: string;
+  occurrenceCount?: number;
   interval: RecurrenceInterval;
-  autoConfirm?: boolean;
+  autoConfirm?: boolean; // defaults true (ADR-013 — implied automatic confirmation)
   lastDayOfMonth?: boolean;
   currency?: string;
   sourceAccountId?: string;
@@ -120,6 +124,20 @@ export interface ForecastPoint {
   totalBalance: string;
 }
 
+export interface AccountSeriesPoint {
+  date: string;
+  balance: string;
+}
+
+/** One line per active wallet (ADR-014); colored with ACCOUNT.color (FR01/FR07). */
+export interface AccountSeries {
+  accountId: string;
+  name: string;
+  color?: string;
+  currency: string;
+  points: AccountSeriesPoint[];
+}
+
 export interface ForecastWarning {
   code: string;
   currency: string;
@@ -130,6 +148,7 @@ export interface Forecast {
   startDate: string;
   endDate: string;
   points: ForecastPoint[];
+  series?: AccountSeries[];
   warnings: ForecastWarning[];
 }
 
