@@ -62,10 +62,10 @@ Unifies net worth across multiple "wallets", allows entries with flexible origin
 | **NFR01** | **Decoupled Architecture** | The back-end NEVER depends on the front-end. Pure JSON REST API. |
 | **NFR02** | **Execution Portability** | The system runs entirely on the user's machine (single-user) or on a server, **without changing the API contract**. (Database/driver details in Part III, sections 8.1 and 8.3.) |
 | **NFR03** | **Forecast Performance** | Compute 5 years (1,825 days) with 300 recurring transactions in < 300ms. |
-| **NFR05** | **Currency Modeling** | Support different currencies, **without automatic conversion** in the MVP; the exchange rate belongs to the **currency**, not the account; consolidate the total balance in the base currency; display an alert for currencies without a rate. (Domain 4.4.) |
-| **NFR06** | **Data Persistence** | Data is not lost when closing the app/tab — persistence lives in the back-end (never in the browser). (Implementation 8.5.) |
+| **NFR04** | **Currency Modeling** | Support different currencies, **without automatic conversion** in the MVP; the exchange rate belongs to the **currency**, not the account; consolidate the total balance in the base currency; display an alert for currencies without a rate. (Domain 4.4.) |
+| **NFR05** | **Data Persistence** | Data is not lost when closing the app/tab — persistence lives in the back-end (never in the browser). (Implementation 8.5.) |
 
-> **Note:** NFR04 (API documentation) became an implementation constraint — see Part III, section 8.1 (ex-NFR04).
+> **Note:** the old NFR04 (API documentation) became an implementation constraint — see Part III, section 8.1 (ex-NFR04). NFR01–NFR05 above are renumbered contiguously (SPEC-EDIT).
 
 ---
 
@@ -77,7 +77,9 @@ Unifies net worth across multiple "wallets", allows entries with flexible origin
 
 #### 4.1. Transaction Types — Closed Semantics (FR03)
 
-**Fields of a one-off transaction:** `value` (Decimal), `type` (`INCOME`/`EXPENSE`/`TRANSFER`), `date` (any past or future date), `category`, `currency` (optional; if empty, it inherits the currency of the **source** wallet — in `TRANSFER`, the `value` is always expressed in the currency of the source account), `source` and `destination`.
+**Fields of a one-off transaction:** `value` (Decimal), `type` (`INCOME`/`EXPENSE`/`TRANSFER`), `date` (any past or future date), `category`, `description` (optional free text, e.g. "August electricity bill" — ADR-012), `currency` (optional; if empty, it inherits the currency of the **source** wallet — in `TRANSFER`, the `value` is always expressed in the currency of the source account), `source` and `destination`.
+
+**Value rule (all types):** the `value` is always a **positive** magnitude — the direction is encoded in the `type` (`INCOME`/`EXPENSE`/`TRANSFER`), never in the sign. A `value <= 0` is refused with HTTP 400 (`INVALID_VALUE`, field `value`).
 
 **Source/Destination logic:**
 
@@ -105,6 +107,12 @@ Unifies net worth across multiple "wallets", allows entries with flexible origin
 | `INCOME` | Income: money enters the wallet from an external source (e.g., salary) | `destination_account_id` required (Internal Wallet); source can be a counterparty or free text |
 | `EXPENSE` | Expense: money leaves the wallet to an external destination (e.g., purchase) | `source_account_id` required (Internal Wallet); destination can be a counterparty or free text |
 | `TRANSFER` | Movement between two Internal Wallets: debits the source and credits the destination. **Does not change the total net worth** (net zero) | `source_account_id` and `destination_account_id` required, both Internal Wallets and distinct |
+
+**Completeness rule (a side is never empty):** for every type, each side (Source and Destination) must be filled — with an Internal Wallet, a saved Counterparty or Free Text, never nothing:
+
+- `INCOME`: the *Source* must be filled (internal wallet, counterparty or free text — the external origin). Violation → HTTP 400 `{ "error": "For INCOME transactions, the Source is required (wallet, counterparty or free text).", "field": "sourceCustom", "code": "SOURCE_REQUIRED" }`.
+- `EXPENSE`: the *Destination* must be filled (counterparty or free text — the external target). Violation → HTTP 400 `{ "error": "For EXPENSE transactions, the Destination is required (counterparty or free text).", "field": "destinationCustom", "code": "DESTINATION_REQUIRED" }`.
+- `TRANSFER`: both sides are Internal Wallets (rule above); free text/counterparty does not apply.
 
 **Transfer between different currencies** (e.g., USD → BRL): allowed in the MVP.
 
@@ -166,8 +174,10 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
    - The rate of `B'` must be defined (`CURRENCY.exchange_rate_to_base` of `B'` not null); otherwise the switch is **refused (HTTP 400)** with a clear message (e.g., "Define the rate of currency B' before making it the base currency").
    - All rates are **recalculated**: `new_rate(m) = rate(m) ÷ rate(B')` for every currency `m`; in particular `new_rate(B') = 1`.
 3. `CURRENCY.exchange_rate_to_base` is always interpreted **relative to the current base currency** of `APP_SETTINGS`. After a base switch (rule 2), the persisted values are the recalculated ones, so the field name remains semantically correct.
-4. Currency without a defined rate: **yellow alert** in the forecast (1:1 fallback, Domain 4.5) and **blocking (HTTP 400)** of transfers involving that currency (Domain 4.1).
+4. Currency without a defined rate (**except the base currency, whose rate is always 1 — rule 6**): **yellow alert** in the forecast (1:1 fallback, Domain 4.5) and **blocking (HTTP 400)** of transfers involving that currency (Domain 4.1).
 5. New currency on first use: the `CURRENCY` row is created implicitly (e.g., first account in USD) with a null rate.
+6. **The base currency's rate is always 1** — defined automatically, never null (ADR-015). The `CURRENCY` row for the current base is created implicitly on first access with `exchange_rate_to_base = 1`, so `GET /api/currencies` always includes the base with rate 1. Setting a rate for the base currency via `PUT /api/currencies/{baseCode}` is **refused (HTTP 400)** with code `BASE_RATE_FIXED` ("The base currency rate is always 1.").
+7. **Rates are deletable** (ADR-015): `DELETE /api/currencies/{code}/rate` clears the rate of a non-base currency (sets it back to null → yellow alert + transfer refusal return). The base currency's rate is **never deletable** (HTTP 400, `BASE_RATE_FIXED`).
 
 #### 4.5. Forecast — Invariants and Calculation Rules (FR07)
 
@@ -176,10 +186,10 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
 - The forecast period is the **closed** interval `[start_date, end_date]` — **both dates inclusive**. All transactions with `date` within the interval, **including the end date**, are considered in the calculation.
 - Default `start_date`: the current day (today). Default `end_date`: today + X days (X configurable by the user, e.g., 365).
 
-**Initial balance:**
+**Initial balance (start-date aware, ADR-014):**
 
-- `forecast_initial_balance(account) = balance(account)` — the current balance (cache, Domain 4.2/4.3) of the account **at the moment of the forecast**, which already includes all confirmed transactions with `date <= today`.
-- Confirmed transactions with a **future** date are not in the initial balance; they enter the projection on the day corresponding to their date.
+- `forecast_initial_balance(account) = balance(account, start_date − 1)` — the account's balance **as of the day before the window**: `initial_balance(account) + Σ impacts of confirmed transactions with date <= start_date − 1` (the Domain 4.2/4.3 formula). For `start_date = today` this equals the current balance cache.
+- Confirmed transactions whose date is inside `[start_date, end_date]` — **including past dates when the window starts before today** — enter the projection on the day corresponding to their date; they are never baked into the initial balance of a window that covers them.
 
 **Day-by-day calculation (deterministic recursion):**
 
@@ -198,6 +208,8 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
 - `total_balance(d) = Σ_account ( balance(account, d) × rate(currency(account)) )`, where `rate(m)` = `CURRENCY.exchange_rate_to_base` of the account's currency (Domain 4.4).
 - If any involved currency has no defined rate (`CURRENCY.exchange_rate_to_base` null): **yellow alert** ("Currency XYZ without a defined conversion rate") and 1:1 fallback only for that currency, with a warning that the calculation is incorrect.
 
+**Per-account series (ADR-014):** the forecast response ALSO exposes one series per **active** account — `balance(account, d)` for every day `d` in `[start_date, end_date]` — so the dashboard can draw one line per wallet (colored with `ACCOUNT.color`) plus the combined `total_balance(d)` line. The existing `points[].totalBalance` field is kept for backward compatibility; the series is aligned to the same dates as `points`.
+
 **Forecast invariants:**
 
 1. Reading the forecast is **idempotent and side-effect-free** — the projection **never persists data** (Domain 4.6).
@@ -210,7 +222,7 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
 
 **Model derived from the transaction:** the template uses the **same Source/Destination structure as a one-off transaction** (Domain 4.1): `source_account_id`, `destination_account_id`, `source_custom`, `destination_custom` and `counterparty_id`, with the **same per-type validations** (INCOME requires internal `destination_account_id`; EXPENSE requires internal `source_account_id`; TRANSFER requires both, distinct). A generated instance — in the projection or in the confirmation — **inherits all these fields from the template**. The template is not a conceptually different structure from the transaction, but rather a "mold" of it.
 
-**Template attributes:** `value`, `type` (`INCOME`/`EXPENSE`/`TRANSFER`), `category`, `currency`, `start date`, `end date` (optional), `interval` (Daily, Weekly, Monthly, Yearly), `autoConfirm` and the optional field `lastDayOfMonth` (monthly recurrence always on the last day of the month).
+**Template attributes:** `value`, `type` (`INCOME`/`EXPENSE`/`TRANSFER`), `category`, `currency`, `start date`, `end date` (optional), `interval` (Daily, Weekly, Monthly, Yearly), `autoConfirm` (**defaults to `true`** — automatic confirmation is the implied behavior, ADR-013; the UI offers no checkbox and no manual confirm action, only SKIP), the optional `occurrenceCount` (quantity of occurrences, e.g. "12 months" = `MONTHLY` + count 12; ADR-013/FR05.4), and the optional field `lastDayOfMonth` (monthly recurrence always on the last day of the month).
 
 **Behavior (Projection):**
 
@@ -223,8 +235,8 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
 **Occurrence generation:**
 
 1. Occurrences are generated from `start_date`, advancing by the `interval` (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`).
-2. **Preference for quantity**: the user should preferably define the recurrence by **amount of time** (e.g., "12 months", "52 weeks") instead of an exact end date. The `end_date` field is optional.
-3. **Exclusive `end_date`**: if the user defines an exact end date and it falls **in the middle of an interval**, the last generated occurrence is the one **before** `end_date` — occurrences on or after `end_date` are not generated. (If a quantity is also defined, the limit that comes first applies.)
+2. **Preference for quantity**: the user defines the recurrence by **amount of time** (`occurrenceCount`, e.g. "12 months", "52 weeks") instead of an exact end date. The creation flow always asks for the start date first, then the duration: **X days/weeks/months/years OR an exact end date OR infinite** (no end date, no count). The `end_date` field is optional; `occurrenceCount` is optional.
+3. **Exclusive `end_date`**: if the user defines an exact end date and it falls **in the middle of an interval**, the last generated occurrence is the one **before** `end_date` — occurrences on or after `end_date` are not generated. **If a quantity (`occurrenceCount`) is also defined, the limit that comes first applies** — occurrences stop at whichever of (a) the count or (b) `end_date − 1` is reached first.
 4. **"Last day of month" mode**: the template can enable `lastDayOfMonth` (applicable to `MONTHLY`). In this mode, all occurrences fall on the **last day** of the corresponding month (e.g., 01/31, 02/28, 03/31), regardless of the start day.
 
 **Calendar cases (MONTHLY and YEARLY):**
@@ -239,7 +251,7 @@ The implementation of the `balance` cache follows the rules of **Domain 4.3**.
 
 #### 4.7. Automatic Confirmation (`autoConfirm`)
 
-**Decision:** in the MVP **there is no continuous scheduled process**. Automatic confirmation is done by **catch-up at startup**.
+**Decision:** in the MVP **there is no continuous scheduled process**. Automatic confirmation is done by **catch-up at startup**. `autoConfirm` **defaults to `true`** (ADR-013): automatic confirmation is the implied behavior — the interface exposes no checkbox and no manual confirm action, only SKIP (and scoped deletion, Domain 4.9.4). The on-demand endpoint `POST /api/recurring-templates/{templateId}/confirm` remains in the API contract (rule 3) for programmatic use.
 
 **Rules:**
 
@@ -329,8 +341,9 @@ erDiagram
         enum type "INCOME, EXPENSE, TRANSFER"
         date start_date
         date end_date
+        int occurrence_count "Optional quantity of occurrences (e.g., 12 = 12 months); limit that comes first with end_date (ADR-013)"
         enum interval "DAILY, WEEKLY, MONTHLY, YEARLY"
-        boolean auto_confirm
+        boolean auto_confirm "Defaults to true (implied automatic confirmation, ADR-013)"
         boolean last_day_of_month "If true and interval=MONTHLY, always occurs on the last day of the month"
         string currency
         string source_custom "Free text (always populated, even with a saved counterparty)"
@@ -354,6 +367,7 @@ erDiagram
         decimal value
         enum type "INCOME, EXPENSE, TRANSFER"
         date date
+        string description "Optional free text (ADR-012)"
         string currency
         string source_custom "Free text (always populated, even with a saved counterparty)"
         string destination_custom "Free text (always populated, even with a saved counterparty)"
@@ -411,8 +425,9 @@ erDiagram
 | DELETE | `/api/recurring-templates/{id}?scope=occurrence\|series-from\|all&date=yyyy-MM-dd` | Delete with scope (Domain 4.9) | 204, 400, 404 |
 | POST | `/api/recurring-templates/{templateId}/confirm` | Confirm on demand (Domain 4.7); optional body `{ "occurrenceDate": "yyyy-MM-dd" }` | 200, 400, 404 |
 | GET | `/api/forecast?startDate&endDate` | Forecast (Domain 4.5) — **idempotent, never persists** | 200, 400 |
-| GET | `/api/currencies` | List currencies | 200 |
-| PUT | `/api/currencies/{code}` | Set the currency's `exchange_rate_to_base` (Domain 4.4) | 200, 400, 404 |
+| GET | `/api/currencies` | List currencies (the base currency always appears with rate 1, ADR-015) | 200 |
+| PUT | `/api/currencies/{code}` | Set the currency's `exchange_rate_to_base` (refused with 400 `BASE_RATE_FIXED` for the base currency, whose rate is always 1 — Domain 4.4/ADR-015) | 200, 400, 404 |
+| DELETE | `/api/currencies/{code}/rate` | Delete a non-base currency's `exchange_rate_to_base` (back to null → alert/transfer refusal return; the base rate is never deletable — 400 `BASE_RATE_FIXED`, ADR-015) | 204, 400, 404 |
 | GET / PUT | `/api/settings` | Get/update `APP_SETTINGS.base_currency` (switching recalculates rates, Domain 4.4) | 200, 400 |
 | GET | `/api/accounts/recalc` | Audit: recalculate all balances from zero (Domain 4.2/4.3) | 200 |
 
@@ -463,6 +478,10 @@ erDiagram
      "startDate": "2025-08-24",
      "endDate": "2026-08-24",
      "points": [ { "date": "2025-08-24", "totalBalance": "12500.00" }, { "date": "2025-08-25", "totalBalance": "12454.10" } ],
+     "series": [
+       { "accountId": "11111111-1111-1111-1111-111111111111", "name": "Inter Bank", "color": "#00FF00", "currency": "BRL",
+         "points": [ { "date": "2025-08-24", "balance": "10000.00" }, { "date": "2025-08-25", "balance": "9954.10" } ] }
+     ],
      "warnings": [ { "code": "MISSING_EXCHANGE_RATE", "currency": "EUR" } ]
    }
    ```
@@ -568,7 +587,7 @@ Consequences:
 1. `VITE_BACKEND_MODE=local`: the front-end points to the Spring Boot API running on the machine (e.g., `http://localhost:8080`), which uses SQLite (`jdbc:sqlite:dineiro.db`). No token is attached.
 2. `VITE_BACKEND_MODE=remote`: the front-end points to the server (PostgreSQL) and attaches a JWT.
 3. In both modes the API contract is the same: `ITransactionService` → `RemoteTransactionService` (Axios). There is no duplicated business logic in the front-end.
-4. The user does not lose data when closing the tab: the entries are in SQLite (back-end persistence, NFR06).
+4. The user does not lose data when closing the tab: the entries are in SQLite (back-end persistence, NFR05).
 5. The "two backends" problem is eliminated: there is no divergence between IndexedDB and SQLite — there is **a single place** where the data lives.
 
 **Front-end Dependency Injection (ex-FR09):** the Web front-end uses services with an interface (`ITransactionService`) and a **single implementation** (`RemoteTransactionService` with Axios), without IndexedDB — details and code in section **8.6**.
@@ -618,7 +637,7 @@ const transactionService = new RemoteTransactionService(axios.create({ baseURL: 
 
 - **Context**: the old document defined two "local backends" (SQLite in the back-end and IndexedDB in the front-end), leaving ambiguous who was the source of truth in local single-user use.
 - **Decision**: the source of truth is the **SQLite** database, accessed via the Spring Boot API. The front-end **always** talks to the API, including locally; IndexedDB/Dexie was removed from the architecture.
-- **Consequences**: no divergence between databases; persistence guaranteed in the back-end (NFR06); the front-end does not duplicate business logic; the API contract is the same in `local` and `remote`.
+- **Consequences**: no divergence between databases; persistence guaranteed in the back-end (NFR05); the front-end does not duplicate business logic; the API contract is the same in `local` and `remote`.
 
 #### ADR-002 — Exchange rate belongs to the currency; base currency is persistent
 
@@ -679,3 +698,36 @@ const transactionService = new RemoteTransactionService(axios.create({ baseURL: 
 - **Context**: the §5 ERD has no relationship between `TRANSACTION` and `RECURRING_TEMPLATE`, but Domain 4.7 (startup catch-up) requires idempotency — "already-confirmed occurrences are not recreated" — and Domain 4.9.4 (series deletion) requires "delete the template **and all confirmed transactions generated by it**". Without a link, the system would have to guess which transactions came from a template (heuristic value/date/account matching — fragile and incorrect when the user has identical manual transactions).
 - **Decision**: add a nullable `template_id` FK on `TRANSACTION`. Transactions created by the Domain 4.7 catch-up or the on-demand confirm endpoint (Domain 4.7 rule 3) carry it. Idempotency becomes: a generated occurrence is already confirmed iff a confirmed transaction exists with `template_id = tpl` and `date = occurrence`. Series deletion (S6) uses the same link. (SQLite cannot add FK constraints via ALTER TABLE; the column is a plain reference with application-level integrity.)
 - **Consequences**: one nullable column beyond the §5 diagram (migration V4); deterministic catch-up idempotency; S6 series deletion becomes a simple query; manual transactions are unaffected (null template_id).
+
+#### ADR-012 — `description` field on `TRANSACTION`
+
+- **Context**: Domain 4.1 and the §5 ERD give `TRANSACTION` no free-form annotation field; the review asked for a description on one-off transactions (FR03.7).
+- **Decision**: add an optional `description` (varchar, free text) to `TRANSACTION` only — e.g. "August electricity bill". It is a display/annotation field: it plays no role in balances, filtering beyond the existing `q` free-text search scope, or conversions. `RECURRING_TEMPLATE` does not get the field in the MVP (the template is a "mold"; a description is per-transaction — templates can adopt it later as an additive field without breaking the contract).
+- **Consequences**: one nullable column beyond the §5 diagram (migration V6); the API request/response gains an optional additive field (no functional contract change); generated occurrences carry no description.
+
+#### ADR-013 — `autoConfirm` default-on (implied) + skip-only occurrence UX; `occurrenceCount` duration
+
+- **Context**: FR05.5/5.6 — the MVP UI asked the user to tick an `autoConfirm` checkbox and manually confirm occurrences. The review: automatic confirmation should be implied (no checkbox) and the user should only skip occurrences. Domain 4.6 item 2 already prefers quantity-based durations ("12 months", "52 weeks"), but the API/UI had no quantity field.
+- **Decision**:
+  1. `autoConfirm` **defaults to `true`** when omitted (the field stays in the API for explicitness; explicit `false` remains supported and disables the Domain 4.7 catch-up for that template).
+  2. The UI exposes **no checkbox** and **no manual confirm action** — occurrences are confirmed automatically by the startup catch-up; the user's only interactions are SKIP (simulation + persistent skip/deletion, Domain 4.9.4). `POST /api/recurring-templates/{templateId}/confirm` **remains in the API contract** (Domain 4.7 rule 3) for programmatic/on-demand use.
+  3. Templates gain an optional `occurrenceCount` (positive integer) expressing the duration as a quantity of intervals (e.g. `MONTHLY` + 12 = "12 months"). The creation flow asks for the start date, then **X days/weeks/months/years OR an exact end date OR infinite**. When both `occurrenceCount` and `endDate` are set, the limit that comes first applies (Domain 4.6 rule 3).
+- **Consequences**: templates created without `autoConfirm` are auto-confirmed by the catch-up; one nullable column (`occurrence_count`) beyond the §5 diagram (migration V6); the forecast/confirm/catch-up paths share the same count-aware occurrence generator, so behavior is deterministic.
+
+#### ADR-014 — Forecast per-account series + selectable window + start-date-aware initial balance
+
+- **Context**: FR07.2–7.4 / 4.5.1–4.5.3 — the dashboard could not select start/end dates, drew a single line, and the initial balance was always the current balance cache even when the window started in the past (past transactions were baked into day 1 instead of appearing on their actual dates).
+- **Decision**:
+  1. The forecast response gains a per-account series: `series: [{ accountId, name, color, currency, points: [{ date, balance }] }]`, one entry per **active** account, aligned to the same dates as `points`. `points[].totalBalance` is **kept** for backward compatibility (the combined line).
+  2. `forecast_initial_balance(account) = balance(account, start_date − 1)` — computed from zero with the Domain 4.2/4.3 formula (initial_balance + Σ confirmed impacts with `date <= start_date − 1`), so past windows place transactions on their real dates. For `start_date = today` it equals the current balance cache (KPI 02 at d=today unchanged).
+  3. The UI gains start/end date pickers (defaults: today / today + X).
+- **Consequences**: additive response extension (backward compatible); the forecast engine computes as-of balances instead of reading the cache directly (a handful of extra aggregate queries — KPI 01 budget preserved); per-wallet lines are colored with `ACCOUNT.color` (FR01).
+
+#### ADR-015 — Base currency rate auto-1; deletable rates (base never deletable)
+
+- **Context**: NFR05.2/5.3, 4.4.1 — the base currency itself needed a manually defined rate (or produced a missing-rate alert with 1:1 fallback), and there was no way to delete a conversion rate once set.
+- **Decision**:
+  1. The current base currency's `exchange_rate_to_base` is **always `1`, defined automatically, never null**. The `CURRENCY` row for the base is created implicitly on first access with rate 1, so `GET /api/currencies` always includes the base with 1. Setting a rate for the base via `PUT /api/currencies/{baseCode}` is **refused (400 `BASE_RATE_FIXED`)**.
+  2. Rates of non-base currencies are deletable via the new endpoint **`DELETE /api/currencies/{code}/rate`** (sets the rate back to null → yellow alert + transfer refusal return). The base rate is **never deletable** (400 `BASE_RATE_FIXED`).
+  3. Domain 4.4 rules 4/6/7 and the §6 endpoint table are updated accordingly.
+- **Consequences**: one new endpoint; the base currency can never produce a missing-rate alert; after a base switch the new base is already 1 by rule 2 (`rate(B') ÷ rate(B')`); the settings UI shows the base rate as fixed 1.

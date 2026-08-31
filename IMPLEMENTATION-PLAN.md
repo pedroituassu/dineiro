@@ -47,19 +47,19 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | NFR01 | Back-end never depends on front-end; pure JSON REST API | 3 | **S3**, audited **S7** |
 | NFR02 | Runs local or server without API contract change | 8.1, 8.3 | **S0**, **S8** |
 | NFR03 | Forecast 5y (1,825 d) × 300 templates < 300 ms | 3, KPI 01 | **S5** |
-| NFR05 | Multi-currency, rate belongs to currency, consolidate in base, alert w/o rate | 4.4 | **S2** + **S5** |
-| NFR06 | Persistence in back-end only (never browser) | 8.5 | **S0**, **S8** |
+| NFR04 | Multi-currency, rate belongs to currency, consolidate in base, alert w/o rate; base rate auto-1 (ADR-015) | 4.4 | **S2** + **S5** |
+| NFR05 | Persistence in back-end only (never browser) | 8.5 | **S0**, **S8** |
 
 ### 3.3 Domain rules (Part II §4)
 
 | Rule | Topic | Slice | Key acceptance focus |
 | --- | --- | --- | --- |
-| 4.1 | Transaction closed semantics, validations, cross-currency transfer, counterparty/free-text filling | **S3**, **S4** | Per-type 400s with `code`+`field`; transfer conversion & refusal; `_custom` always populated |
+| 4.1 | Transaction closed semantics, validations, completeness (never-empty sides), value > 0, description (ADR-012), cross-currency transfer, counterparty/free-text filling | **S3**, **S4** | Per-type 400s with `code`+`field`; empty side → 400; `value <= 0` → 400; transfer conversion & refusal; `_custom` always populated |
 | 4.2 | Per-account balance invariant | **S3** | Transfers net-zero; future/unconfirmed excluded |
 | 4.3 | Balance cache recalculation rules (from-zero, atomic, union on edit, audit) | **S3** | All 7 rules; `/api/accounts/recalc` |
-| 4.4 | Currencies + persistent base currency | **S2** | Base switch rate recalc; refusal when new base has null rate; implicit currency creation |
-| 4.5 | Forecast invariants + day-by-day recursion | **S5** | Inclusive end date; side-effect-free; d=today matches consolidated balance |
-| 4.6 | Recurrence model + calendar rules (clamping, lastDayOfMonth, exclusivity) | **S5** | Deterministic calendar tests (02/29, 01/31, 30/31 cases) |
+| 4.4 | Currencies + persistent base currency; base rate auto-1; deletable rates (ADR-015) | **S2** | Base switch rate recalc; refusal when new base has null rate; base rate fixed 1; `DELETE /api/currencies/{code}/rate`; implicit currency creation |
+| 4.5 | Forecast invariants + day-by-day recursion; start-date-aware initial balance + per-account series (ADR-014) | **S5** | Inclusive end date; side-effect-free; d=today matches consolidated balance; past windows place transactions on real dates; `series[]` in response |
+| 4.6 | Recurrence model + calendar rules (clamping, lastDayOfMonth, exclusivity, quantity-first via `occurrenceCount`, autoConfirm default true — ADR-013) | **S5** | Deterministic calendar tests (02/29, 01/31, 30/31 cases); count/end-date limit (earliest wins) |
 | 4.7 | autoConfirm catch-up at startup (idempotent) | **S5** | Catch-up creates real records; no double-confirm |
 | 4.8 | Account vs Counterparty (no INTERNAL/EXTERNAL type) | **S4** | Model matches; no type field |
 | 4.9 | Deletion rules (logical/physical; scopes; "Other" reassign; SKIPPED_OCCURRENCE) | **S4** (cat), **S6** | Mode/scope semantics + recalc; never silent deletion |
@@ -76,7 +76,8 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | 16–19 | `/api/recurring-templates` CRUD + `DELETE ?scope=&date=` | S5 (+S6 delete) |
 | 20 | `POST /api/recurring-templates/{id}/confirm` | S5 |
 | 21 | `GET /api/forecast?startDate&endDate` | S5 |
-| 22–23 | `GET /api/currencies`, `PUT /api/currencies/{code}` | S2 |
+| 22–23 | `GET /api/currencies`, `PUT /api/currencies/{code}` (base rate fixed 1 — ADR-015) | S2 |
+| 23a | `DELETE /api/currencies/{code}/rate` (deletable rates; base never deletable — ADR-015) | S2 |
 | 24 | `GET/PUT /api/settings` (base currency switch) | S2 |
 | 25 | `GET /api/accounts/recalc` (audit recalc-all, 4.3 rule 7) | S3 |
 
@@ -105,6 +106,10 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 | ADR-009 | `active` state columns on ACCOUNT/COUNTERPARTY (logical deletion per Domain 4.9) | S1, S2, S4, S6 |
 | ADR-010 | Persist TRANSFER destination side (`destination_value`, `destination_currency`) for deterministic recalc (KPI 03) | S3 |
 | ADR-011 | `template_id` link on TRANSACTION (catch-up idempotency + series deletion) | S3, S5, S6 |
+| ADR-012 | `description` on TRANSACTION (additive API field) | S3, S8 |
+| ADR-013 | `autoConfirm` default-on/implied + skip-only UX + `occurrenceCount` duration | S5, S8 |
+| ADR-014 | Forecast per-account series + selectable window + start-date-aware initial balance | S5, S8 |
+| ADR-015 | Base currency rate auto-1 + deletable rates (base never deletable) | S2, S8 |
 | KPI 04 | Startup < 8 s | S0 |
 
 ---
@@ -199,7 +204,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Spec refs:** FR07 (dashboard UI); FR08 (no login local); 8.2, 8.5, 8.6; ADR-001.
 - **Scope:** Vite + React + TypeScript project; Tailwind; Recharts; Zustand + Context DI; `ITransactionService`/`RemoteTransactionService` (Axios) with conditional JWT interceptor per `VITE_BACKEND_MODE=local|remote`; no browser persistence (no IndexedDB/Dexie); screens: wallets, transactions (create/edit + list w/ filters), categories, counterparties, recurring templates (+ confirm/skip), forecast dashboard (line chart, base currency, warnings, **confirm/skip simulation without persisting**), settings (base currency change); deletion flows surface affected-record counts + logical/physical/scope choice (4.9); inactive filtering.
 - **DoD / acceptance:**
-  - Runs against local back-end (`VITE_BACKEND_MODE=local`); all data flows through the API (NFR06, ADR-001).
+  - Runs against local back-end (`VITE_BACKEND_MODE=local`); all data flows through the API (NFR05, ADR-001).
   - Forecast simulation changes only the displayed result.
   - No login screen in local mode; interceptor attaches JWT only in remote mode.
 - **Verification:** subagent code review vs 8.2/8.5/8.6 + manual walkthrough against running back-end.
@@ -224,4 +229,4 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 
 ---
 
-**Plan revision:** v5 — ADR-011 applied (`template_id` on TRANSACTION for Domain 4.7 idempotency + 4.9.4 series deletion; §3.6 + S3/S5/S6 refs updated). v4 — ADR-010 applied (TRANSFER destination side persisted for deterministic recalc; §3.6 + S3 scope updated). v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.
+**Plan revision:** v6 — review-fix round: NFR05→NFR04 / NFR06→NFR05 renumbering (SPEC-EDIT); ADR-012 (`description` on TRANSACTION), ADR-013 (`autoConfirm` default-on + skip-only UX + `occurrenceCount`), ADR-014 (forecast per-account series + start-date-aware initial balance), ADR-015 (base rate auto-1 + deletable rates). v5 — ADR-011 applied (`template_id` on TRANSACTION for Domain 4.7 idempotency + 4.9.4 series deletion; §3.6 + S3/S5/S6 refs updated). v4 — ADR-010 applied (TRANSFER destination side persisted for deterministic recalc; §3.6 + S3 scope updated). v3 — ADR-009 applied (`active` columns on ACCOUNT/COUNTERPARTY for Domain 4.9 logical deletion; §3.6 + S1 scope updated). v2 — ADR-008 applied (Springdoc 3.1.x for Spring Boot 4.x; §3.6 + S0/S7 refs updated). v1 — generated from `specs.md` (657 lines) on first pass. Bump on every spec change.

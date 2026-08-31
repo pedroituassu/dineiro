@@ -23,8 +23,8 @@
 | NFR01 | Back-end never depends on front-end; pure JSON REST | S3, S7 | `ContractConformanceTest` (OpenAPI covers all 16 §6 rows); S7 dependency audit (no front-end artifacts) |
 | NFR02 | Runs local or server without API contract change | S0, S8 | `application-local.properties` (SQLite) / `application-prod.properties` (PostgreSQL); same controllers |
 | NFR03 | Forecast 5y × 300 templates < 300 ms | S5 | **KPI 01: 103 ms** (final run) |
-| NFR05 | Multi-currency; rate on currency; base consolidation; alert w/o rate | S2 + S5 | `SettingsService`, `CurrencyService`, `ForecastService` (1:1 fallback + `MISSING_EXCHANGE_RATE`); tests |
-| NFR06 | Persistence only in back-end | S0, S8 | SQLite via API (ADR-001); no browser DB (S8 audit: no IndexedDB/Dexie) |
+| NFR04 | Multi-currency; rate on currency; base consolidation; alert w/o rate; base rate auto-1 (ADR-015) | S2 + S5 | `SettingsService`, `CurrencyService`, `ForecastService` (1:1 fallback + `MISSING_EXCHANGE_RATE`); tests |
+| NFR05 | Persistence only in back-end | S0, S8 | SQLite via API (ADR-001); no browser DB (S8 audit: no IndexedDB/Dexie) |
 
 ## 3.3 Domain rules (Part II §4)
 

@@ -5,6 +5,9 @@
 dineiro-backend/.gradle/
 dineiro-backend/build/
 
+# Sandbox-local Gradle user home (workspace copy of ~/.gradle — not source)
+.gradle-home/
+
 # Local SQLite databases (NFR06: user data lives on the machine, never in VCS)
 *.db
 *.db-journal
@@ -16,3 +19,6 @@ dineiro-backend/build/
 *.iml
 .vscode/
 .DS_Store
+dineiro-backend/.classpath
+dineiro-backend/.project
+dineiro-backend/.settings/
