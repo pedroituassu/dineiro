@@ -83,22 +83,24 @@ public class TransactionService {
         Counterparty counterparty = request.counterpartyId() != null
                 ? requireCounterparty(request.counterpartyId()) : null;
 
-        validateClosedSemantics(type, source, destination);
-        if (type == TransactionType.TRANSFER && counterparty != null) {
-            // Domain 4.8 rule 3: transfers never use counterparties
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
-                    "TRANSFER transactions cannot reference a counterparty.", "counterpartyId");
-        }
-
+        TransactionValidations.validatePositiveValue(request.value()); // 4.1: type encodes direction
         String sourceCustom = request.sourceCustom();
         String destinationCustom = request.destinationCustom();
         String[] customs = applyFillingRule(type, counterparty, sourceCustom, destinationCustom);
         sourceCustom = customs[0];
         destinationCustom = customs[1];
 
+        validateClosedSemantics(type, source, destination);
+        TransactionValidations.validateCompleteness(type, source, destination, sourceCustom, destinationCustom);
+        if (type == TransactionType.TRANSFER && counterparty != null) {
+            // Domain 4.8 rule 3: transfers never use counterparties
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
+                    "TRANSFER transactions cannot reference a counterparty.", "counterpartyId");
+        }
+
         String currency = resolveCurrency(type, source, destination, request.currency());
-        Transaction tx = new Transaction(request.value(), type, request.date(), currency,
-                sourceCustom, destinationCustom, source, destination, category, counterparty, true);
+        Transaction tx = new Transaction(request.value(), type, request.date(), request.description(),
+                currency, sourceCustom, destinationCustom, source, destination, category, counterparty, true);
         if (type == TransactionType.TRANSFER) {
             applyTransferConversion(tx, source, destination);
         }
@@ -122,21 +124,24 @@ public class TransactionService {
         Counterparty counterparty = request.counterpartyId() != null
                 ? requireCounterparty(request.counterpartyId()) : null;
 
-        validateClosedSemantics(type, source, destination);
-        if (type == TransactionType.TRANSFER && counterparty != null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
-                    "TRANSFER transactions cannot reference a counterparty.", "counterpartyId");
-        }
-
+        TransactionValidations.validatePositiveValue(request.value());
         String sourceCustom = request.sourceCustom();
         String destinationCustom = request.destinationCustom();
         String[] customs = applyFillingRule(type, counterparty, sourceCustom, destinationCustom);
         sourceCustom = customs[0];
         destinationCustom = customs[1];
 
+        validateClosedSemantics(type, source, destination);
+        TransactionValidations.validateCompleteness(type, source, destination, sourceCustom, destinationCustom);
+        if (type == TransactionType.TRANSFER && counterparty != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
+                    "TRANSFER transactions cannot reference a counterparty.", "counterpartyId");
+        }
+
         tx.setType(type);
         tx.setValue(request.value());
         tx.setDate(request.date());
+        tx.setDescription(request.description());
         tx.setCurrency(resolveCurrency(type, source, destination, request.currency()));
         tx.setSourceAccount(source);
         tx.setDestinationAccount(destination);
@@ -341,6 +346,6 @@ public class TransactionService {
                 tx.getSourceCustom(), tx.getDestinationCustom(),
                 tx.getCategory() != null ? tx.getCategory().getId() : null,
                 tx.getCounterparty() != null ? tx.getCounterparty().getId() : null,
-                tx.isConfirmed(), tx.getCreatedAt());
+                tx.isConfirmed(), tx.getCreatedAt(), tx.getDescription());
     }
 }

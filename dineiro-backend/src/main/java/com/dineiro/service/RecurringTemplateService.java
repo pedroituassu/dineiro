@@ -96,6 +96,7 @@ public class RecurringTemplateService {
         template.setType(updated.getType());
         template.setStartDate(updated.getStartDate());
         template.setEndDate(updated.getEndDate());
+        template.setOccurrenceCount(updated.getOccurrenceCount());
         template.setInterval(updated.getInterval());
         template.setAutoConfirm(updated.isAutoConfirm());
         template.setLastDayOfMonth(updated.isLastDayOfMonth());
@@ -249,22 +250,11 @@ public class RecurringTemplateService {
         Counterparty counterparty = request.counterpartyId() != null
                 ? requireCounterparty(request.counterpartyId()) : null;
 
-        TransactionValidations.validateClosedSemantics(type, source, destination);
-        if (type == TransactionType.TRANSFER && counterparty != null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
-                    "TRANSFER templates cannot reference a counterparty.", "counterpartyId");
-        }
-        if (request.endDate() != null && request.endDate().isBefore(request.startDate())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
-                    "endDate must not be before startDate.", "endDate");
-        }
-        RecurrenceInterval interval = RecurrenceInterval.valueOf(request.interval().name());
-        boolean lastDayOfMonth = Boolean.TRUE.equals(request.lastDayOfMonth());
-        if (lastDayOfMonth && interval != RecurrenceInterval.MONTHLY) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INTERVAL",
-                    "lastDayOfMonth applies only to MONTHLY recurrences.", "lastDayOfMonth");
-        }
+        // Domain 4.1: value is always a positive magnitude (the type encodes direction)
+        TransactionValidations.validatePositiveValue(request.value());
 
+        // Filling rule BEFORE completeness: a saved counterparty fills the matching
+        // free-text field, so the completeness check sees it (Domain 4.1).
         String sourceCustom = request.sourceCustom();
         String destinationCustom = request.destinationCustom();
         if (counterparty != null) {
@@ -275,9 +265,33 @@ public class RecurringTemplateService {
             }
         }
 
+        TransactionValidations.validateClosedSemantics(type, source, destination);
+        TransactionValidations.validateCompleteness(type, source, destination, sourceCustom, destinationCustom);
+        if (type == TransactionType.TRANSFER && counterparty != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COUNTERPARTY",
+                    "TRANSFER templates cannot reference a counterparty.", "counterpartyId");
+        }
+        if (request.endDate() != null && request.endDate().isBefore(request.startDate())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "endDate must not be before startDate.", "endDate");
+        }
+        if (request.occurrenceCount() != null && request.occurrenceCount() <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_COUNT",
+                    "occurrenceCount must be a positive integer.", "occurrenceCount");
+        }
+        RecurrenceInterval interval = RecurrenceInterval.valueOf(request.interval().name());
+        boolean lastDayOfMonth = Boolean.TRUE.equals(request.lastDayOfMonth());
+        if (lastDayOfMonth && interval != RecurrenceInterval.MONTHLY) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INTERVAL",
+                    "lastDayOfMonth applies only to MONTHLY recurrences.", "lastDayOfMonth");
+        }
+
+        // ADR-013: autoConfirm defaults to TRUE (implied automatic confirmation)
+        boolean autoConfirm = request.autoConfirm() == null || request.autoConfirm();
+
         return new RecurringTemplate(
-                request.value(), type, request.startDate(), request.endDate(), interval,
-                Boolean.TRUE.equals(request.autoConfirm()), lastDayOfMonth,
+                request.value(), type, request.startDate(), request.endDate(), request.occurrenceCount(),
+                interval, autoConfirm, lastDayOfMonth,
                 request.currency(), sourceCustom, destinationCustom,
                 source, destination, category, counterparty);
     }
@@ -316,7 +330,8 @@ public class RecurringTemplateService {
     private RecurringTemplateResponse toResponse(RecurringTemplate template) {
         return new RecurringTemplateResponse(
                 template.getId(), template.getValue(), template.getType().name(),
-                template.getStartDate(), template.getEndDate(), template.getInterval().name(),
+                template.getStartDate(), template.getEndDate(), template.getOccurrenceCount(),
+                template.getInterval().name(),
                 template.isAutoConfirm(), template.isLastDayOfMonth(), template.getCurrency(),
                 template.getSourceAccount() != null ? template.getSourceAccount().getId() : null,
                 template.getDestinationAccount() != null ? template.getDestinationAccount().getId() : null,

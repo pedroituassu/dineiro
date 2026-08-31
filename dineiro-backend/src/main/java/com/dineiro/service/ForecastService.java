@@ -35,13 +35,16 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Deterministic day-by-day recursion over the INCLUSIVE [startDate, endDate]
  * window: {@code balance(account, d) = balance(account, d−1) + day_impact(account, d)},
- * starting from the persisted balance cache (Domain 4.2/4.3). Day impacts come
- * from (a) confirmed one-off transactions with {@code date = d} and (b) IN-MEMORY
+ * starting from the start-date-aware as-of balance {@code balance(account, startDate − 1)}
+ * (ADR-014; equals the persisted balance cache when start = today). Day impacts come
+ * from (a) confirmed one-off transactions with {@code date = d} — including past
+ * dates when the window starts before today — and (b) IN-MEMORY
  * instances of recurring templates whose occurrence date is {@code d}
- * (respecting start/end/interval; skipped occurrences and simulated skips are
+ * (respecting start/end/interval/count; skipped occurrences and simulated skips are
  * excluded; simulated confirms are included). Consolidation multiplies each
  * account balance by its currency's rate; a missing rate triggers the
  * {@code MISSING_EXCHANGE_RATE} warning and a 1:1 fallback for that currency.
+ * The response also exposes one per-account series (ADR-014).
  *
  * <p><b>Idempotent and side-effect-free:</b> nothing is ever persisted — repeated
  * GETs with the same data produce identical results. Inactive accounts are out of
@@ -110,36 +113,37 @@ public class ForecastService {
             }
         }
 
-        LocalDate today = LocalDate.now();
-        Map<LocalDate, Map<UUID, BigDecimal>> dayImpacts = new HashMap<>();
+        // (0) Initial balance is start-date aware (ADR-014 / review 4.5.3):
+        // forecast_initial_balance(account) = balance(account, start_date − 1) =
+        // initial_balance + Σ impacts of CONFIRMED transactions with date <= start_date − 1
+        // (Domain 4.2/4.3 formula). For start = today this equals the balance cache,
+        // so KPI 02 at d = today is preserved.
+        LocalDate cutoff = startDate.minusDays(1);
+        Map<UUID, BigDecimal> balances = new HashMap<>();
+        for (Account account : accounts) {
+            BigDecimal asOf = account.getInitialBalance();
+            for (Transaction tx : transactionRepository.findConfirmedImpacting(account.getId(), cutoff)) {
+                asOf = asOf.add(impactForAccount(tx, account.getId()));
+            }
+            balances.put(account.getId(), asOf);
+        }
 
-        // (a) confirmed one-off transactions dated AFTER today only: the balance cache
-        // (initial balance below) already includes every confirmed transaction with
-        // date <= today (Domain 4.2/4.3), so including them as day impacts would
-        // DOUBLE-COUNT them and break KPI 02 (<2% accuracy at d=today).
-        LocalDate impactFrom = startDate.isAfter(today) ? startDate : today.plusDays(1);
-        for (Transaction tx : transactionRepository.findConfirmedBetween(impactFrom, endDate)) {
+        // (1) confirmed one-off transactions dated inside [startDate, endDate] — including
+        // PAST dates and today when the window covers them: they are day impacts on their
+        // own day, never baked into the initial balance of a window that covers them.
+        Map<LocalDate, Map<UUID, BigDecimal>> dayImpacts = new HashMap<>();
+        for (Transaction tx : transactionRepository.findConfirmedBetween(startDate, endDate)) {
             addTransactionImpacts(dayImpacts, tx.getDate(), tx);
         }
 
-        // Initial adjustment: confirmed future transactions dated before startDate
-        // enter the projection before the window (Domain 4.5) — only when start > today.
-        Map<UUID, BigDecimal> initialAdjustment = new HashMap<>();
-        if (startDate.isAfter(today)) {
-            for (Transaction tx : transactionRepository.findConfirmedBetween(
-                    today.plusDays(1), startDate.minusDays(1))) {
-                accumulateImpacts(initialAdjustment, tx);
-            }
-        }
-
-        // (b) in-memory recurring instances
+        // (2) in-memory recurring instances
         Set<OccurrenceKey> skippedKeys = new LinkedHashSet<>();
         for (SkippedOccurrence skipped : skippedOccurrenceRepository.findAll()) {
             skippedKeys.add(new OccurrenceKey(skipped.getTemplate().getId(), skipped.getOccurrenceDate()));
         }
         // Occurrences already materialized as confirmed transactions (ADR-011) must NOT
-        // appear twice: the confirmed transaction is a day impact (date > today) or is
-        // already inside the cache (date <= today).
+        // appear twice: the confirmed transaction is a day impact (date inside the window)
+        // or is already inside the as-of initial balance (date < start_date).
         Set<OccurrenceKey> confirmedGeneratedKeys = new LinkedHashSet<>();
         for (Object[] pair : transactionRepository.findConfirmedGeneratedPairs()) {
             confirmedGeneratedKeys.add(new OccurrenceKey((UUID) pair[0], (LocalDate) pair[1]));
@@ -161,11 +165,11 @@ public class ForecastService {
             }
         }
 
-        // Day-by-day recursion + consolidation
-        Map<UUID, BigDecimal> balances = new HashMap<>();
+        // (3) Day-by-day recursion + consolidation + per-account series (ADR-014)
+        Map<UUID, List<ForecastResponse.AccountSeriesPoint>> seriesByAccount = new HashMap<>();
         for (Account account : accounts) {
-            balances.put(account.getId(),
-                    account.getBalance().add(initialAdjustment.getOrDefault(account.getId(), ZERO)));
+            seriesByAccount.put(account.getId(), new ArrayList<>(
+                    (int) (endDate.toEpochDay() - startDate.toEpochDay() + 1)));
         }
         List<ForecastPoint> points = new ArrayList<>((int) (endDate.toEpochDay() - startDate.toEpochDay() + 1));
         for (LocalDate day = startDate; !day.isAfter(endDate); day = day.plusDays(1)) {
@@ -175,11 +179,20 @@ public class ForecastService {
             }
             BigDecimal total = ZERO;
             for (Account account : accounts) {
+                BigDecimal balance = balances.get(account.getId());
                 BigDecimal rate = rateByCode.getOrDefault(account.getCurrency().getCode(), ONE); // 1:1 fallback
-                total = total.add(balances.get(account.getId()).multiply(rate));
+                total = total.add(balance.multiply(rate));
+                seriesByAccount.get(account.getId()).add(
+                        new ForecastResponse.AccountSeriesPoint(day, balance.stripTrailingZeros()));
             }
             points.add(new ForecastPoint(day, total.stripTrailingZeros()));
         }
+
+        List<ForecastResponse.AccountSeries> series = accounts.stream()
+                .map(a -> new ForecastResponse.AccountSeries(
+                        a.getId(), a.getName(), a.getColor(), a.getCurrency().getCode(),
+                        seriesByAccount.get(a.getId())))
+                .toList();
 
         List<ForecastWarning> warnings = missingRateCurrencies.stream()
                 .filter(code -> accounts.stream()
@@ -187,7 +200,7 @@ public class ForecastService {
                 .map(code -> new ForecastWarning("MISSING_EXCHANGE_RATE", code))
                 .toList();
 
-        return new ForecastResponse(baseCurrency, startDate, endDate, points, warnings);
+        return new ForecastResponse(baseCurrency, startDate, endDate, points, series, warnings);
     }
 
     /** Internal KPI 02 audit (S5 — §7; NOT part of the public §6 API). */
@@ -228,15 +241,22 @@ public class ForecastService {
         }
     }
 
-    /** Same shape as transaction impacts, but into a per-account accumulator (no date key). */
-    private void accumulateImpacts(Map<UUID, BigDecimal> accumulator, Transaction tx) {
-        if (tx.getSourceAccount() != null) {
-            accumulator.merge(tx.getSourceAccount().getId(), tx.getValue().negate(), BigDecimal::add);
+    /**
+     * The impact of one confirmed transaction on ONE account (Domain 4.2/4.3):
+     * INCOME/EXPENSE affect a single side; TRANSFER affects source (−value) and
+     * destination (+stored converted side, ADR-010). Used by the start-date-aware
+     * as-of initial balance (ADR-014).
+     */
+    private BigDecimal impactForAccount(Transaction tx, UUID accountId) {
+        BigDecimal impact = BigDecimal.ZERO;
+        if (tx.getSourceAccount() != null && accountId.equals(tx.getSourceAccount().getId())) {
+            impact = impact.subtract(tx.getValue());
         }
-        if (tx.getDestinationAccount() != null) {
+        if (tx.getDestinationAccount() != null && accountId.equals(tx.getDestinationAccount().getId())) {
             BigDecimal credited = tx.getDestinationValue() != null ? tx.getDestinationValue() : tx.getValue();
-            accumulator.merge(tx.getDestinationAccount().getId(), credited, BigDecimal::add);
+            impact = impact.add(credited);
         }
+        return impact;
     }
 
     /**

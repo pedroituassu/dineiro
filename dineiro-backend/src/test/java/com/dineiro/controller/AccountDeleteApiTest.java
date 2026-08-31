@@ -78,7 +78,8 @@ class AccountDeleteApiTest {
         mockMvc.perform(post("/api/transactions").contentType(JSON)
                         .content("{\"type\":\"EXPENSE\",\"value\":\"" + value
                                 + "\",\"date\":\"" + date + "\",\"categoryId\":\"" + catId
-                                + "\",\"sourceAccountId\":\"" + accountId + "\"}"))
+                                + "\",\"sourceAccountId\":\"" + accountId
+                                + "\",\"destinationCustom\":\"Store\"}"))
                 .andExpect(status().isCreated());
     }
 

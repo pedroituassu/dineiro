@@ -219,7 +219,7 @@ class TransactionApiTest {
     @Test
     void deleteReturns204AndRecalculates() throws Exception {
         String created = mockMvc.perform(post("/api/transactions").contentType(JSON)
-                        .content(txBody("EXPENSE", "200.00", "2025-09-01", null, walletB.toString(), null, catId.toString(), null, null, null)))
+                        .content(txBody("EXPENSE", "200.00", "2025-09-01", null, walletB.toString(), null, catId.toString(), null, null, "Store")))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");

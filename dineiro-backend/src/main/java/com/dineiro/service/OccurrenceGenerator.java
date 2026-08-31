@@ -30,13 +30,23 @@ import org.springframework.stereotype.Component;
 public class OccurrenceGenerator {
 
     public List<LocalDate> occurrences(RecurringTemplate template, LocalDate from, LocalDate toInclusive) {
-        LocalDate start = template.getStartDate().isAfter(from) ? template.getStartDate() : from;
         LocalDate stop = toInclusive;
         if (template.getEndDate() != null) {
             LocalDate exclusiveEnd = template.getEndDate().minusDays(1); // rule 3: before end_date
             if (exclusiveEnd.isBefore(stop)) {
                 stop = exclusiveEnd;
             }
+        }
+        Integer count = template.getOccurrenceCount();
+        LocalDate start;
+        if (count != null) {
+            // Quantity-first duration (ADR-013/FR05.4): the count limits the GLOBAL
+            // sequence from start_date, so generation begins at start_date and stops
+            // once `count` occurrences exist; the window filter below then drops the
+            // ones before `from`. Bounded by the count itself, so it stays cheap.
+            start = template.getStartDate();
+        } else {
+            start = template.getStartDate().isAfter(from) ? template.getStartDate() : from;
         }
         if (start.isAfter(stop)) {
             return List.of();
@@ -47,20 +57,30 @@ public class OccurrenceGenerator {
             case DAILY -> {
                 for (LocalDate d = start; !d.isAfter(stop); d = d.plusDays(1)) {
                     result.add(d);
+                    if (count != null && result.size() >= count) {
+                        break;
+                    }
                 }
             }
             case WEEKLY -> {
                 for (LocalDate d = start; !d.isAfter(stop); d = d.plusWeeks(1)) {
                     result.add(d);
+                    if (count != null && result.size() >= count) {
+                        break;
+                    }
                 }
             }
-            case MONTHLY -> monthly(template, start, stop, result);
-            case YEARLY -> yearly(template, start, stop, result);
+            case MONTHLY -> monthly(template, start, stop, result, count);
+            case YEARLY -> yearly(template, start, stop, result, count);
+        }
+        if (count != null) {
+            result.removeIf(d -> d.isBefore(from));
         }
         return result;
     }
 
-    private void monthly(RecurringTemplate template, LocalDate start, LocalDate stop, List<LocalDate> result) {
+    private void monthly(RecurringTemplate template, LocalDate start, LocalDate stop, List<LocalDate> result,
+                         Integer count) {
         YearMonth first = YearMonth.from(start);
         YearMonth last = YearMonth.from(stop);
         if (template.isLastDayOfMonth()) {
@@ -68,6 +88,9 @@ public class OccurrenceGenerator {
                 LocalDate occurrence = ym.atEndOfMonth();
                 if (!occurrence.isBefore(start) && !occurrence.isAfter(stop)) {
                     result.add(occurrence);
+                    if (count != null && result.size() >= count) {
+                        return;
+                    }
                 }
             }
             return;
@@ -78,11 +101,15 @@ public class OccurrenceGenerator {
             LocalDate occurrence = ym.atDay(clamped);
             if (!occurrence.isBefore(start) && !occurrence.isAfter(stop)) {
                 result.add(occurrence);
+                if (count != null && result.size() >= count) {
+                    return;
+                }
             }
         }
     }
 
-    private void yearly(RecurringTemplate template, LocalDate start, LocalDate stop, List<LocalDate> result) {
+    private void yearly(RecurringTemplate template, LocalDate start, LocalDate stop, List<LocalDate> result,
+                        Integer count) {
         int month = start.getMonthValue();
         int day = start.getDayOfMonth();
         for (int year = start.getYear(); year <= stop.getYear(); year++) {
@@ -91,6 +118,9 @@ public class OccurrenceGenerator {
             LocalDate occurrence = ym.atDay(clamped);
             if (!occurrence.isBefore(start) && !occurrence.isAfter(stop)) {
                 result.add(occurrence);
+                if (count != null && result.size() >= count) {
+                    return;
+                }
             }
         }
     }

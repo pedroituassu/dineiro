@@ -51,13 +51,25 @@ public class RecurringTemplate {
     @Column(name = "end_date")
     private LocalDate endDate;
 
+    /**
+     * Optional quantity of occurrences (ADR-013, FR05.4): "12 months" = MONTHLY
+     * + 12. When both {@code occurrenceCount} and {@code endDate} are set, the
+     * limit that comes first applies (Domain 4.6 rule 3).
+     */
+    @Column(name = "occurrence_count")
+    private Integer occurrenceCount;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private RecurrenceInterval interval;
 
-    /** Automatic confirmation by startup catch-up (Domain 4.7, ADR-005). */
+    /**
+     * Automatic confirmation by startup catch-up (Domain 4.7, ADR-005).
+     * Defaults to TRUE — automatic confirmation is the implied behavior
+     * (ADR-013): the UI offers no checkbox and no manual confirm action.
+     */
     @Column(name = "auto_confirm", nullable = false)
-    private boolean autoConfirm = false;
+    private boolean autoConfirm = true;
 
     /** MONTHLY occurrences always on the last day of the month (Domain 4.6). */
     @Column(name = "last_day_of_month", nullable = false)
@@ -97,10 +109,21 @@ public class RecurringTemplate {
                              String currency, String sourceCustom, String destinationCustom,
                              Account sourceAccount, Account destinationAccount,
                              Category category, Counterparty counterparty) {
+        this(value, type, startDate, endDate, null, interval, autoConfirm, lastDayOfMonth,
+                currency, sourceCustom, destinationCustom, sourceAccount, destinationAccount,
+                category, counterparty);
+    }
+
+    public RecurringTemplate(BigDecimal value, TransactionType type, LocalDate startDate, LocalDate endDate,
+                             Integer occurrenceCount, RecurrenceInterval interval, boolean autoConfirm,
+                             boolean lastDayOfMonth, String currency, String sourceCustom,
+                             String destinationCustom, Account sourceAccount, Account destinationAccount,
+                             Category category, Counterparty counterparty) {
         this.value = value;
         this.type = type;
         this.startDate = startDate;
         this.endDate = endDate;
+        this.occurrenceCount = occurrenceCount;
         this.interval = interval;
         this.autoConfirm = autoConfirm;
         this.lastDayOfMonth = lastDayOfMonth;
@@ -147,6 +170,14 @@ public class RecurringTemplate {
 
     public void setEndDate(LocalDate endDate) {
         this.endDate = endDate;
+    }
+
+    public Integer getOccurrenceCount() {
+        return occurrenceCount;
+    }
+
+    public void setOccurrenceCount(Integer occurrenceCount) {
+        this.occurrenceCount = occurrenceCount;
     }
 
     public RecurrenceInterval getInterval() {

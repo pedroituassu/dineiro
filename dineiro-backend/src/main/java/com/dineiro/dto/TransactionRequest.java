@@ -10,11 +10,14 @@ import java.util.UUID;
  *
  * <p>Closed semantics per type: INCOME → {@code destinationAccountId} required
  * (internal); EXPENSE → {@code sourceAccountId} required (internal); TRANSFER →
- * both required, internal and distinct. {@code currency} optional — inherits
- * the source wallet (destination for INCOME); in TRANSFER the value is always
- * expressed in the source account's currency. {@code sourceCustom}/
- * {@code destinationCustom} free text; a saved counterparty populates BOTH its
- * FK and the matching free-text field (filling rule).</p>
+ * both required, internal and distinct. Completeness: every side (source and
+ * destination) must be filled — wallet, counterparty or free text, never empty.
+ * {@code value} must be a positive magnitude (the type encodes direction).
+ * {@code currency} optional — inherits the source wallet (destination for
+ * INCOME); in TRANSFER the value is always expressed in the source account's
+ * currency. {@code description} optional free text (ADR-012).
+ * {@code sourceCustom}/{@code destinationCustom} free text; a saved counterparty
+ * populates BOTH its FK and the matching free-text field (filling rule).</p>
  */
 public record TransactionRequest(
         @NotNull(message = "Transaction type is required.") TransactionTypeDto type,
@@ -26,7 +29,8 @@ public record TransactionRequest(
         UUID sourceAccountId,
         UUID destinationAccountId,
         String sourceCustom,
-        String destinationCustom) {
+        String destinationCustom,
+        String description) {
 
     public enum TransactionTypeDto {
         INCOME, EXPENSE, TRANSFER

@@ -7,7 +7,8 @@ import java.util.UUID;
 
 /**
  * Transaction representation (S3 — §6 example): value/balance as decimal
- * strings; TRANSFER exposes destinationValue/destinationCurrency (ADR-010).
+ * strings; TRANSFER exposes destinationValue/destinationCurrency (ADR-010);
+ * description is the optional annotation field (ADR-012).
  */
 public record TransactionResponse(
         UUID id,
@@ -24,5 +25,6 @@ public record TransactionResponse(
         UUID categoryId,
         UUID counterpartyId,
         boolean isConfirmed,
-        Instant createdAt) {
+        Instant createdAt,
+        String description) {
 }

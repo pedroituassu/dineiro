@@ -6,10 +6,13 @@ import com.dineiro.dto.PageResponse;
 import com.dineiro.dto.RecalcResponse;
 import com.dineiro.entity.Account;
 import com.dineiro.entity.Currency;
+import com.dineiro.entity.RecurringTemplate;
 import com.dineiro.entity.Transaction;
 import com.dineiro.exception.ApiException;
 import com.dineiro.repository.AccountRepository;
 import com.dineiro.repository.CurrencyRepository;
+import com.dineiro.repository.RecurringTemplateRepository;
+import com.dineiro.repository.SkippedOccurrenceRepository;
 import com.dineiro.repository.TransactionRepository;
 import java.util.List;
 import java.util.UUID;
@@ -35,16 +38,25 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final CurrencyRepository currencyRepository;
     private final TransactionRepository transactionRepository;
+    private final RecurringTemplateRepository templateRepository;
+    private final SkippedOccurrenceRepository skippedOccurrenceRepository;
     private final BalanceRecalculationService balanceRecalculationService;
+    private final SettingsService settingsService;
 
     public AccountService(AccountRepository accountRepository,
                           CurrencyRepository currencyRepository,
                           TransactionRepository transactionRepository,
-                          BalanceRecalculationService balanceRecalculationService) {
+                          RecurringTemplateRepository templateRepository,
+                          SkippedOccurrenceRepository skippedOccurrenceRepository,
+                          BalanceRecalculationService balanceRecalculationService,
+                          SettingsService settingsService) {
         this.accountRepository = accountRepository;
         this.currencyRepository = currencyRepository;
         this.transactionRepository = transactionRepository;
+        this.templateRepository = templateRepository;
+        this.skippedOccurrenceRepository = skippedOccurrenceRepository;
         this.balanceRecalculationService = balanceRecalculationService;
+        this.settingsService = settingsService;
     }
 
     @Transactional
@@ -108,19 +120,29 @@ public class AccountService {
     /**
      * Domain 4.9.2 (S6): account deletion.
      * <ul>
-     *   <li>No transaction history → direct PHYSICAL deletion.</li>
+     *   <li>No transaction history → direct PHYSICAL deletion (recurring
+     *       templates referencing the account are also removed — see below).</li>
      *   <li>With history → {@code mode} is REQUIRED (4.9.5: never silent):
      *       {@code logical} (inactive: hidden from lists/charts/forecast/totals,
      *       data + balance kept, includeInactive restores) or {@code physical}
      *       (account + ALL its transactions deleted; balances of the OTHER
      *       affected accounts recalculated from zero).</li>
      * </ul>
+     *
+     * <p><b>Template cascade (FR01.2 review fix):</b> recurring templates that
+     * reference the account as source or destination cannot survive without it
+     * (their occurrences would reference a deleted wallet), and the SQLite FK
+     * constraint would surface as an error. Physical deletion therefore removes
+     * them too — together with their generated transactions and skipped
+     * occurrences — atomically, and recalculates every other affected account.
+     * The FK error never reaches the client.</p>
      */
     @Transactional
     public void delete(UUID id, String mode) {
         Account account = requireAccount(id);
         boolean hasHistory = transactionRepository.existsImpacting(id);
         if (!hasHistory) {
+            deleteReferencingTemplates(id);
             accountRepository.delete(account);
             return;
         }
@@ -138,14 +160,10 @@ public class AccountService {
             List<Transaction> impacting = transactionRepository.findBySourceAccountIdOrDestinationAccountId(id);
             java.util.LinkedHashSet<UUID> otherAffected = new java.util.LinkedHashSet<>();
             for (Transaction tx : impacting) {
-                if (tx.getSourceAccount() != null && !id.equals(tx.getSourceAccount().getId())) {
-                    otherAffected.add(tx.getSourceAccount().getId());
-                }
-                if (tx.getDestinationAccount() != null && !id.equals(tx.getDestinationAccount().getId())) {
-                    otherAffected.add(tx.getDestinationAccount().getId());
-                }
+                collectOtherAffected(tx, id, otherAffected);
             }
             transactionRepository.deleteAll(impacting);
+            deleteReferencingTemplates(id, otherAffected);
             accountRepository.delete(account);
             for (UUID otherId : otherAffected) {
                 balanceRecalculationService.recalculate(requireAccount(otherId));
@@ -154,6 +172,36 @@ public class AccountService {
         }
         throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DELETE_MODE",
                 "mode must be 'logical' or 'physical'.", "mode");
+    }
+
+    /** Templates referencing the account (no-history direct delete path). */
+    private void deleteReferencingTemplates(UUID accountId) {
+        deleteReferencingTemplates(accountId, new java.util.LinkedHashSet<>());
+    }
+
+    /**
+     * Removes templates referencing the account plus their generated transactions
+     * and skipped occurrences; other affected accounts are collected for recalc.
+     */
+    private void deleteReferencingTemplates(UUID accountId, java.util.Set<UUID> otherAffected) {
+        for (RecurringTemplate template : templateRepository.findBySourceAccountIdOrDestinationAccountId(accountId)) {
+            List<Transaction> generated = transactionRepository.findByTemplateId(template.getId());
+            for (Transaction tx : generated) {
+                collectOtherAffected(tx, accountId, otherAffected);
+            }
+            transactionRepository.deleteAll(generated);
+            skippedOccurrenceRepository.deleteByTemplateId(template.getId());
+            templateRepository.delete(template);
+        }
+    }
+
+    private void collectOtherAffected(Transaction tx, UUID deletedAccountId, java.util.Set<UUID> otherAffected) {
+        if (tx.getSourceAccount() != null && !deletedAccountId.equals(tx.getSourceAccount().getId())) {
+            otherAffected.add(tx.getSourceAccount().getId());
+        }
+        if (tx.getDestinationAccount() != null && !deletedAccountId.equals(tx.getDestinationAccount().getId())) {
+            otherAffected.add(tx.getDestinationAccount().getId());
+        }
     }
 
     private Account requireAccount(UUID id) {
@@ -166,11 +214,21 @@ public class AccountService {
      * Domain 4.4 rule 5: a new currency is created implicitly on first use,
      * with a null rate (yellow alert in forecast, 400 on transfers).
      * Codes are normalized to ISO 4217 uppercase.
+     * ADR-015: the CURRENT base currency is exempt — its rate is always 1
+     * (defined automatically, never null), so a base-currency account never
+     * triggers the missing-rate alert.
      */
     private Currency ensureCurrency(String code) {
         String normalized = code.trim().toUpperCase(java.util.Locale.ROOT);
-        return currencyRepository.findByCode(normalized)
+        Currency currency = currencyRepository.findByCode(normalized)
                 .orElseGet(() -> currencyRepository.save(new Currency(normalized)));
+        if (settingsService.currentBaseCurrency().equals(normalized)
+                && (currency.getExchangeRateToBase() == null
+                || currency.getExchangeRateToBase().compareTo(java.math.BigDecimal.ONE) != 0)) {
+            currency.setExchangeRateToBase(java.math.BigDecimal.ONE);
+            currencyRepository.save(currency);
+        }
+        return currency;
     }
 
     private AccountResponse toResponse(Account account) {

@@ -47,6 +47,7 @@ class ContractConformanceTest {
             Map.entry("/api/forecast", Set.of("get")),
             Map.entry("/api/currencies", Set.of("get")),
             Map.entry("/api/currencies/{code}", Set.of("put")),
+            Map.entry("/api/currencies/{code}/rate", Set.of("delete")), // ADR-015
             Map.entry("/api/settings", Set.of("get", "put")));
 
     @Test

@@ -5,7 +5,8 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Recurring template representation (S5 — FR05).
+ * Recurring template representation (S5 — FR05; ADR-013 exposes
+ * {@code occurrenceCount} and the resolved {@code autoConfirm}).
  */
 public record RecurringTemplateResponse(
         UUID id,
@@ -13,6 +14,7 @@ public record RecurringTemplateResponse(
         String type,
         LocalDate startDate,
         LocalDate endDate,
+        Integer occurrenceCount,
         String interval,
         boolean autoConfirm,
         boolean lastDayOfMonth,

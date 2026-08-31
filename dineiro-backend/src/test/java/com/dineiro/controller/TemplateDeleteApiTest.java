@@ -81,7 +81,8 @@ class TemplateDeleteApiTest {
         String created = mockMvc.perform(post("/api/recurring-templates").contentType(JSON)
                         .content("{\"type\":\"EXPENSE\",\"value\":\"10.00\",\"startDate\":\""
                                 + start + "\",\"interval\":\"DAILY\",\"categoryId\":\"" + catId
-                                + "\",\"sourceAccountId\":\"" + wallet + "\"}"))
+                                + "\",\"sourceAccountId\":\"" + wallet
+                                + "\",\"destinationCustom\":\"Store\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return UUID.fromString(created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1"));
@@ -187,7 +188,8 @@ class TemplateDeleteApiTest {
         mockMvc.perform(post("/api/transactions").contentType(JSON)
                         .content("{\"type\":\"EXPENSE\",\"value\":\"5.00\",\"date\":\""
                                 + LocalDate.now() + "\",\"categoryId\":\"" + catId
-                                + "\",\"sourceAccountId\":\"" + wallet + "\"}"))
+                                + "\",\"sourceAccountId\":\"" + wallet
+                                + "\",\"destinationCustom\":\"Manual\"}"))
                 .andExpect(status().isCreated());
         assertThat(transactions.count()).isEqualTo(3);
 

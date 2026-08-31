@@ -100,6 +100,11 @@ class RecurringTemplateApiTest {
         if (dest != null) {
             sb.append(",\"destinationAccountId\":\"").append(dest).append("\"");
         }
+        // Completeness rule (Domain 4.1): the non-wallet side of an EXPENSE template
+        // must be filled — free text here (counterparty or wallet would also work).
+        if (type.equals("EXPENSE") && dest == null) {
+            sb.append(",\"destinationCustom\":\"Store\"");
+        }
         sb.append(",\"categoryId\":\"").append(catId).append("\"}");
         return sb.toString();
     }

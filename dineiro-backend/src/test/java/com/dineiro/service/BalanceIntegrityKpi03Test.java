@@ -75,17 +75,17 @@ class BalanceIntegrityKpi03Test {
 
     private void income(UUID dest, String value, LocalDate date) {
         transactions.create(new TransactionRequest(TransactionRequest.TransactionTypeDto.INCOME,
-                new BigDecimal(value), null, date, catId, null, null, dest, "X", null));
+                new BigDecimal(value), null, date, catId, null, null, dest, "X", null, null));
     }
 
     private void expense(UUID source, String value, LocalDate date) {
         transactions.create(new TransactionRequest(TransactionRequest.TransactionTypeDto.EXPENSE,
-                new BigDecimal(value), null, date, catId, null, source, null, null, "Y"));
+                new BigDecimal(value), null, date, catId, null, source, null, null, "Y", null));
     }
 
     private void transfer(UUID from, UUID to, String value, LocalDate date) {
         transactions.create(new TransactionRequest(TransactionRequest.TransactionTypeDto.TRANSFER,
-                new BigDecimal(value), null, date, catId, null, from, to, null, null));
+                new BigDecimal(value), null, date, catId, null, from, to, null, null, null));
     }
 
     /** Independent formula (Domain 4.2) — computed from raw entities, NOT the cache. */
@@ -148,7 +148,7 @@ class BalanceIntegrityKpi03Test {
         // Move the expense from A to C: union {A, C} recalculated
         transactions.update(tx.getId(), new TransactionRequest(
                 TransactionRequest.TransactionTypeDto.EXPENSE, new BigDecimal("100.00"),
-                null, today, catId, null, cId, null, null, "Y"));
+                null, today, catId, null, cId, null, null, "Y", null));
 
         assertZeroDivergence(aId, new BigDecimal("1000.00")); // back to initial
         assertZeroDivergence(cId, new BigDecimal("500.00"));  // 500 - 100 = 400
@@ -163,7 +163,7 @@ class BalanceIntegrityKpi03Test {
         // EXPENSE on A -> TRANSFER A->C: union {A, C} (old A source + new both)
         transactions.update(tx.getId(), new TransactionRequest(
                 TransactionRequest.TransactionTypeDto.TRANSFER, new BigDecimal("100.00"),
-                null, today, catId, null, aId, cId, null, null));
+                null, today, catId, null, aId, cId, null, null, null));
 
         assertZeroDivergence(aId, new BigDecimal("1000.00")); // 1000 - 100
         assertZeroDivergence(cId, new BigDecimal("500.00"));  // 500 + 100
@@ -177,7 +177,7 @@ class BalanceIntegrityKpi03Test {
 
         transactions.update(tx.getId(), new TransactionRequest(
                 TransactionRequest.TransactionTypeDto.EXPENSE, new BigDecimal("100.00"),
-                null, future, catId, null, aId, null, null, "Y"));
+                null, future, catId, null, aId, null, null, "Y", null));
 
         // Future confirmed transactions are NOT in the balance (Domain 4.3 rule 1)
         assertZeroDivergence(aId, new BigDecimal("1000.00"));
@@ -192,7 +192,7 @@ class BalanceIntegrityKpi03Test {
         // Value change: 100 -> 150 (Domain 4.3 rule 3)
         transactions.update(tx.getId(), new TransactionRequest(
                 TransactionRequest.TransactionTypeDto.EXPENSE, new BigDecimal("150.00"),
-                null, today, catId, null, aId, null, null, "Y"));
+                null, today, catId, null, aId, null, null, "Y", null));
 
         assertZeroDivergence(aId, new BigDecimal("1000.00")); // 1000 - 150 = 850
         Account a = accounts.findById(aId).orElseThrow();

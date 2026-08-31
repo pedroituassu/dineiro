@@ -54,6 +54,10 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDate date;
 
+    /** Optional free-text annotation (ADR-012, FR03.7) — e.g. "August electricity bill". */
+    @Column
+    private String description;
+
     /** ISO code; null → inherits the source wallet's currency (Domain 4.1). */
     @Column
     private String currency;
@@ -119,9 +123,18 @@ public class Transaction {
                        String sourceCustom, String destinationCustom,
                        Account sourceAccount, Account destinationAccount,
                        Category category, Counterparty counterparty, boolean isConfirmed) {
+        this(value, type, date, null, currency, sourceCustom, destinationCustom,
+                sourceAccount, destinationAccount, category, counterparty, isConfirmed);
+    }
+
+    public Transaction(BigDecimal value, TransactionType type, LocalDate date, String description, String currency,
+                       String sourceCustom, String destinationCustom,
+                       Account sourceAccount, Account destinationAccount,
+                       Category category, Counterparty counterparty, boolean isConfirmed) {
         this.value = value;
         this.type = type;
         this.date = date;
+        this.description = description;
         this.currency = currency;
         this.sourceCustom = sourceCustom;
         this.destinationCustom = destinationCustom;
@@ -159,6 +172,14 @@ public class Transaction {
 
     public void setDate(LocalDate date) {
         this.date = date;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
     }
 
     public String getCurrency() {
