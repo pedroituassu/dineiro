@@ -1,6 +1,6 @@
 # Dineiro — Implementation Plan (Spec-Driven Development)
 
-> **Single source of truth:** `specs.md` (canonical). `specs.pt.md` is a translation — never edit it independently.
+> **Single source of truth:** `specs.md` (canonical).
 > **This file maps every requirement of `specs.md` to an executable slice** with acceptance criteria. Agents working on a slice MUST read `specs.md` (the referenced sections) and this file, and MUST cite spec IDs (FR/domain/endpoint/KPI) in prompts, code, and commit messages.
 
 ---
@@ -117,8 +117,9 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 ## 4. Slice definitions
 
 ### S0 — Foundation (backend skeleton)
+
 - **Spec refs:** §8.1, 8.3, 8.4, 8.5, KPI 04; ADR-001, ADR-008.
-- **Scope:** `git init` + baseline commit of `specs.md`/`specs.pt.md`/this plan; Gradle project `dineiro-backend/` per §8.4; Spring Boot 4.1.x app with `com.dineiro` packages; `application.properties` + `local`/`prod` profiles; SQLite driver configured; Flyway wired (baseline migration); Springdoc (Swagger UI at `/swagger-ui.html`); `OncePerRequestFilter` honoring `app.security.enabled=false` (local: allow all; prod: require JWT — validation stub for MVP); persistence lives only in the back-end (no browser DB — nothing to do in S0 beyond not adding one).
+- **Scope:** `git init` + baseline commit of `specs.md`/this plan; Gradle project `dineiro-backend/` per §8.4; Spring Boot 4.1.x app with `com.dineiro` packages; `application.properties` + `local`/`prod` profiles; SQLite driver configured; Flyway wired (baseline migration); Springdoc (Swagger UI at `/swagger-ui.html`); `OncePerRequestFilter` honoring `app.security.enabled=false` (local: allow all; prod: require JWT — validation stub for MVP); persistence lives only in the back-end (no browser DB — nothing to do in S0 beyond not adding one).
 - **DoD / acceptance:**
   - `./gradlew bootRun` starts in **< 8 s** on the local profile (KPI 04, measured).
   - Context loads; Flyway baseline applies; `/swagger-ui.html` responds.
@@ -127,6 +128,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** none. **Blocks:** all.
 
 ### S1 — Persistence model
+
 - **Spec refs:** §5 ERD; 4.3 (cache is a column); ADR-002, ADR-006, ADR-007, ADR-009 (active columns).
 - **Scope:** Entities for `ACCOUNT` (incl. `balance` cache + `initial_balance` + `active` per ADR-009), `CURRENCY`, `APP_SETTINGS` (singleton), `CATEGORY`, `COUNTERPARTY` (no INTERNAL/EXTERNAL type — ADR-006; `active` per ADR-009), `RECURRING_TEMPLATE` (full source/destination structure — ADR-004), `SKIPPED_OCCURRENCE`, `TRANSACTION` (incl. `is_confirmed`); Flyway migration(s); enums (`INCOME/EXPENSE/TRANSFER`, `DAILY/WEEKLY/MONTHLY/YEARLY`); uniqueness: account name, currency code; decimals stored losslessly (SQLite via `hibernate-community-dialects`, TEXT columns).
 - **DoD / acceptance:**
@@ -137,6 +139,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S0.
 
 ### S2 — Base configuration: accounts, currencies, settings
+
 - **Spec refs:** FR01; 4.4 (all 5 rules); endpoints 1–4, 22–25; contract conventions.
 - **Scope:** Accounts CRUD (create/list incl. `includeInactive`, get, update — `initial_balance` edit triggers recalc per 4.3 rule 3; plain delete deferred to S6); `CURRENCY` implicit creation on first use (rule 5), `PUT /api/currencies/{code}` sets rate; `GET/PUT /api/settings` base currency with rate recalculation `new_rate(m)=rate(m)÷rate(B')` and refusal (400) if new base rate null (rule 2); `GET /api/accounts/recalc` recalc-all (with zero transactions it must equal `initial_balance`); contract conventions active (decimal strings, error envelope, pagination).
 - **DoD / acceptance:**
@@ -148,6 +151,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S1.
 
 ### S3 — Transactions + balance engine (the heart)
+
 - **Spec refs:** FR03, FR06; NFR01; 4.1 (all), 4.2 (all), 4.3 (rules 1–7); endpoints 12–15, 25; KPI 03; ADR-003, ADR-007, ADR-010 (destination side persisted).
 - **Scope:** One-off transaction create/update/delete with closed semantics and per-type validations (INCOME→internal destination; EXPENSE→internal source; TRANSFER→both internal, distinct); `_custom` free text always populated (counterparty selection also sets it); cross-currency transfer conversion `base = value×rate(source)`, `destination = base÷rate(dest)` with 400 refusal if any rate null; destination side persisted (ADR-010); per-account balance cache with **from-zero** recalculation after every write, atomic (same DB transaction), union of old+new accounts on edit, only confirmed `date<=today`; `GET /api/transactions` with pagination + filters (FR06); `GET /api/accounts/recalc` full audit; KPI 03 automated test (persisted == derived, zero divergence, incl. transfers net-zero on totals).
 - **DoD / acceptance:**
@@ -159,6 +163,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S2.
 
 ### S4 — Reference data: categories & counterparties
+
 - **Spec refs:** FR02, FR04; 4.8 (all); 4.9.1 (category delete → "Other"); endpoints 6–11.
 - **Scope:** Category CRUD (unlimited); default "Other" category auto-created on first use, never deletable; category delete reassigns transactions AND recurring templates to "Other" (4.9.1); Counterparty CRUD (no type field); counterparty selection in transaction creation populates both FK and `_custom` (4.1 filling rule); list with `includeInactive`.
 - **DoD / acceptance:**
@@ -169,6 +174,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S3.
 
 ### S5 — Recurrence + forecast engine
+
 - **Spec refs:** FR05, FR07; NFR03; KPI 01, KPI 02; 4.5 (all), 4.6 (all), 4.7 (all); endpoints 16–21; ADR-004, ADR-005.
 - **Scope:** Recurring template CRUD (same source/destination structure + validations as transactions — ADR-004); deterministic occurrence generation per 4.6 (DAILY/WEEKLY/MONTHLY/YEARLY, clamping 01/31→02/28, 02/29→02/28, 30/31 rules, `lastDayOfMonth`, exclusive `end_date`, quantity preference); forecast engine per 4.5 (inclusive `[start,end]`, day-by-day recursion, in-memory instances with `willBeAutoConfirmed`, consolidation with 1:1 fallback + `MISSING_EXCHANGE_RATE` warning, idempotent & side-effect-free); startup catch-up per 4.7 (idempotent, all due since last run, one record per occurrence); on-demand confirm endpoint with optional `occurrenceDate`; `SKIPPED_OCCURRENCE` honored by catch-up (never regenerate/confirm); internal KPI 02 audit endpoint (daily % difference — not in public API).
 - **DoD / acceptance:**
@@ -181,6 +187,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S3, S4.
 
 ### S6 — Deletion rules (4.9)
+
 - **Spec refs:** FR01/FR02/FR05 (deletion parts); 4.9.2, 4.9.3, 4.9.4, 4.9.5; endpoints 5, 11, 19.
 - **Scope:** Account delete `mode=logical|physical` (inactive hides from lists/charts/forecast, keeps data, `includeInactive` filter; physical deletes account + its transactions + recalc of all other affected); Counterparty delete modes (logical → inactive, FKs kept; physical → deletes referencing transactions + recalc, template FK nulled, `_custom` kept); Template delete scopes (`occurrence` → delete/discard + `SKIPPED_OCCURRENCE` record; `series-from` → terminate series with `end_date` = day before; `all` → template + generated transactions + recalc); the same logical/physical + scope choices available at every deletion point (4.9.5).
 - **DoD / acceptance:**
@@ -192,6 +199,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S5.
 
 ### S7 — API contract audit & hardening
+
 - **Spec refs:** §6 (entire); NFR01.
 - **Scope:** Full contract conformance pass: error envelope on every error (code+field where applicable); 400/404/409 semantics; pagination envelope + caps (size ≤ 100); decimal-string monetary serialization everywhere; ISO-8601 formats; default ordering; all FR06 filters; `Idempotency-Key` on all POSTs (re-send → 200 same resource, no duplicate); OpenAPI generation reflects the real contract.
 - **DoD / acceptance:**
@@ -201,6 +209,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S6.
 
 ### S8 — Front-end (Web first)
+
 - **Spec refs:** FR07 (dashboard UI); FR08 (no login local); 8.2, 8.5, 8.6; ADR-001.
 - **Scope:** Vite + React + TypeScript project; Tailwind; Recharts; Zustand + Context DI; `ITransactionService`/`RemoteTransactionService` (Axios) with conditional JWT interceptor per `VITE_BACKEND_MODE=local|remote`; no browser persistence (no IndexedDB/Dexie); screens: wallets, transactions (create/edit + list w/ filters), categories, counterparties, recurring templates (+ confirm/skip), forecast dashboard (line chart, base currency, warnings, **confirm/skip simulation without persisting**), settings (base currency change); deletion flows surface affected-record counts + logical/physical/scope choice (4.9); inactive filtering.
 - **DoD / acceptance:**
@@ -211,6 +220,7 @@ Every slice must keep `./gradlew test` (and later `npm run build`) green. No sli
 - **Dependencies:** S7 (can start against S3 API in parallel if desired — flag for planning).
 
 ### S9 — Acceptance & KPI harness
+
 - **Spec refs:** §7 KPIs; §9 KPI 04.
 - **Scope:** Final end-to-end run of KPI 01 (perf), KPI 02 (accuracy audit tooling + documented manual procedure), KPI 03 (integrity test in CI), KPI 04 (startup measurement script); full traceability audit: every row of the matrices in §3 verified against the implementation; `SPEC-TRACE` green.
 - **DoD / acceptance:** All KPIs pass; compliance matrix 100% (or explicitly waived with an ADR).
