@@ -51,7 +51,7 @@ export default function Dashboard() {
         const points = forecast?.points ?? [];
         const series = forecast?.series ?? [];
         return points.map((p, i) => {
-            const row: Record<string, string | number> = { date: p.date, total: Number(p.totalBalance) };
+            const row: Record<string, string | number> = { date: p.date, total: Number(p.totalBalance).toFixed(2) };
             for (const s of series) {
                 row[s.accountId] = Number(s.points[i]?.balance ?? 0);
             }
@@ -153,7 +153,7 @@ export default function Dashboard() {
                         ))}
                         <li className="flex justify-between font-semibold border-t pt-1 mt-1">
                             <span>Total (consolidated)</span>
-                            <span>{balancesAtStart.combined} {forecast?.baseCurrency}</span>
+                            <span>{Number(balancesAtStart.combined).toFixed(2)} {forecast?.baseCurrency}</span>
                         </li>
                     </ul>
                 </div>
@@ -216,8 +216,8 @@ function OccurrenceCard({ template, start, end, simulations, onToggle }: {
                                 key={key}
                                 onClick={() => onToggle(key)}
                                 className={`px-2 py-0.5 rounded text-xs border ${active === 'skip'
-                                        ? 'bg-red-100 border-red-400 text-red-800 line-through'
-                                        : 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'
+                                    ? 'bg-red-100 border-red-400 text-red-800 line-through'
+                                    : 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'
                                     }`}
                                 title={active === 'skip' ? 'Simulate skip (tap to undo)' : 'Simulate skip'}
                             >
